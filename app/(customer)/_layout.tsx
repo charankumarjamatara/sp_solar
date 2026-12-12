@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../../constants/colors';
 import { useNotifications } from '../../hooks/useNotifications';
 import { CustomerGlobalHeader } from '../../components/ui/CustomerGlobalHeader';
+import { RoleGuard } from '../../components/common/RoleGuard';
 
 export default function CustomerTabsLayout() {
   const { unreadCount } = useNotifications();
@@ -17,7 +18,8 @@ export default function CustomerTabsLayout() {
   const tabHeight = (Platform.OS === 'web' ? 62 : 58) + bottomPadding;
 
   return (
-    <View style={styles.rootContainer}>
+    <RoleGuard allowedRoles={['CUSTOMER']}>
+      <View style={styles.rootContainer}>
       {/* 1. Global Shared Branded Header - Sticky across all customer routes */}
       <CustomerGlobalHeader />
 
@@ -94,20 +96,7 @@ export default function CustomerTabsLayout() {
           <Tabs.Screen
             name="raise-issue"
             options={{
-              title: 'Add Issue',
-              tabBarLabel: 'Add Issue',
-              tabBarIcon: () => (
-                <View style={styles.addIssueButton}>
-                  <Ionicons name="add" size={22} color={colors.white} />
-                </View>
-              ),
-              tabBarLabelStyle: {
-                fontSize: 11,
-                fontWeight: '700',
-                lineHeight: 14,
-                marginTop: 2,
-                color: colors.gold[700],
-              },
+              href: null,
             }}
           />
           <Tabs.Screen
@@ -150,6 +139,7 @@ export default function CustomerTabsLayout() {
         </Tabs>
       </View>
     </View>
+    </RoleGuard>
   );
 }
 
@@ -161,29 +151,5 @@ const styles = StyleSheet.create({
   tabContainer: {
     flex: 1,
     backgroundColor: colors.background,
-  },
-  addIssueButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: colors.gold[500],
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.gold[400],
-    ...Platform.select({
-      ios: {
-        shadowColor: colors.gold[700],
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.25,
-        shadowRadius: 3,
-      },
-      android: {
-        elevation: 3,
-      },
-      default: {
-        boxShadow: '0 2px 4px rgba(221, 167, 70, 0.25)',
-      },
-    }),
   },
 });

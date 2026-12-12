@@ -51,3 +51,6 @@ yarn-error.*
 
 # Logs
 *.log
+
+# Local scratch & browser audit artifacts
+scratch/

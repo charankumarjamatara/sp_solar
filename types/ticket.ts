@@ -3,9 +3,15 @@ import { TicketFeedback } from './feedback';
 
 /**
  * Ticket Status Life Cycle:
- * RAISED -> ASSIGNED -> IN_PROGRESS -> RESOLVED -> CLOSED
+ * RAISED -> ASSIGNED -> IN_PROGRESS -> AWAITING_ADMIN_REVIEW -> RESOLVED -> CLOSED
  */
-export type TicketStatus = 'RAISED' | 'ASSIGNED' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED';
+export type TicketStatus =
+  | 'RAISED'
+  | 'ASSIGNED'
+  | 'IN_PROGRESS'
+  | 'AWAITING_ADMIN_REVIEW'
+  | 'RESOLVED'
+  | 'CLOSED';
 
 export type TicketCategory =
   | 'INVERTER_FAULT'
@@ -54,7 +60,9 @@ export interface Ticket {
   createdAt: string;
   updatedAt: string;
   assignedAt?: string;
+  acknowledgedAt?: string;
   inProgressAt?: string;
+  submittedForReviewAt?: string;
   resolvedAt?: string;
   closedAt?: string;
   technician?: Technician | null;

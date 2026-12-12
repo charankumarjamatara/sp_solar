@@ -10,6 +10,11 @@ export const APP_CONFIG = {
     authToken: 'sp_solar_auth_token',
     refreshToken: 'sp_solar_refresh_token',
     userSession: 'sp_solar_user_session',
+    userRole: 'sp_solar_user_role',
+    adminSession: 'sp_solar_admin_session',
+    technicianSession: 'sp_solar_technician_session',
+    salespersonSession: 'sp_solar_salesperson_session',
+    sessionExpiresAt: 'sp_solar_session_expires_at',
     themePreference: 'sp_solar_theme_preference',
   },
   uploadLimits: {

@@ -7,7 +7,7 @@ import {
   Image,
   Platform,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../../constants/colors';
 import { BRAND } from '../../constants/brand';
@@ -28,6 +28,20 @@ export const CustomerGlobalHeader: React.FC<CustomerGlobalHeaderProps> = ({
 }) => {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const pathname = usePathname();
+
+  // If on the customer home dashboard, do not render this shared header
+  // because the Home dashboard renders its own brand-focused header seamlessly with the hero section.
+  const isHomeScreen =
+    pathname === '/' ||
+    pathname === '/(customer)' ||
+    pathname === '/(customer)/' ||
+    pathname === '/index' ||
+    pathname === '';
+
+  if (isHomeScreen) {
+    return null;
+  }
 
   const topPadding = Math.max(insets.top, Platform.OS === 'web' ? 8 : 4);
 

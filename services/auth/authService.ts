@@ -1,47 +1,68 @@
 import { apiClient } from '../api/client';
 import { secureStorage } from '../storage/secureStorage';
 import { APP_CONFIG } from '../../config';
-import { AuthSession, Customer, LoginCredentials } from '../../types';
+import { AUTH_ROLE_MAP } from '../../constants/authRoles';
+import {
+  AdminProfile,
+  AuthSession,
+  Customer,
+  LoginCredentials,
+  SalespersonProfile,
+  TechnicianProfile,
+  UserRole,
+} from '../../types';
+import { DEMO_USER_ACCOUNTS } from './mockCredentials';
+
+const SESSION_DURATION_SECONDS = 86400; // 24 hours for demonstration session persistence
 
 class AuthService {
   /**
-   * Request OTP for a phone number
-   */
-  async requestOtp(phoneNumber: string): Promise<void> {
-    // Mock OTP request
-    await new Promise(resolve => setTimeout(resolve, 800));
-    console.log(`[Mock] OTP requested for ${phoneNumber}`);
-    // In a real app, this would call apiClient.post('/auth/otp/request', { phoneNumber })
-  }
-
-  /**
-   * Authenticate customer with credentials
+   * Authenticate user with username and password and verify against expectedRole if provided.
+   * Mock implementation for client-approval/frontend phase.
+   * Easily swapped with real API endpoint apiClient.post('/auth/login', credentials)
+   * once backend is provisioned.
    */
   async login(credentials: LoginCredentials): Promise<AuthSession> {
-    // Mock login since backend API is not yet implemented
-    // Accept any identifier/password or OTP for testing purposes
-    const session: AuthSession = {
-      accessToken: 'mock-jwt-token-12345',
-      refreshToken: 'mock-refresh-token-67890',
-      expiresIn: 3600,
-      customer: {
-        id: 'cus_mock_999',
-        name: 'Solar Customer',
-        email: credentials.identifier.includes('@') ? credentials.identifier : 'customer@spsolar.com',
-        phoneNumber: !credentials.identifier.includes('@') ? credentials.identifier : '+1 555 019 9999',
-        address: {
-          street: '123 Sunbeam Ave',
-          city: 'Solarville',
-          state: 'CA',
-          postalCode: '90210',
-          country: 'USA'
-        },
-        createdAt: new Date().toISOString(),
-      }
-    };
+    const trimmedUsername = (credentials.username || '').trim().toLowerCase();
+    const password = credentials.password || '';
 
-    // Simulate network delay
-    await new Promise(resolve => setTimeout(resolve, 800));
+    // Simulate network delay for realistic UI transition
+    await new Promise(resolve => setTimeout(resolve, 600));
+
+    // Match against demonstration accounts fixture
+    const matched = DEMO_USER_ACCOUNTS.find(
+      acc => acc.username.toLowerCase() === trimmedUsername && acc.password === password
+    );
+
+    if (!matched) {
+      throw new Error('Invalid username or password. Please verify your credentials and try again.');
+    }
+
+    // Critical Role Verification: Do not trust the UI-selected role blindly.
+    if (credentials.expectedRole && matched.role !== credentials.expectedRole) {
+      const expectedLabel = AUTH_ROLE_MAP[credentials.expectedRole]?.loginTitle || credentials.expectedRole;
+      throw new Error(
+        `These credentials are not authorized for ${expectedLabel}. Please return to role selection and choose the matching account type.`
+      );
+    }
+
+    const entityId =
+      matched.customer?.id ||
+      matched.adminUser?.id ||
+      matched.technicianUser?.id ||
+      matched.salespersonUser?.id ||
+      'user';
+    const expiresAt = Date.now() + SESSION_DURATION_SECONDS * 1000;
+    const session: AuthSession = {
+      accessToken: `mock-jwt-token-${Date.now()}-${entityId}`,
+      refreshToken: `mock-refresh-token-${Date.now()}`,
+      expiresIn: SESSION_DURATION_SECONDS,
+      role: matched.role,
+      customer: matched.customer ?? null,
+      adminUser: matched.adminUser ?? null,
+      technicianUser: matched.technicianUser ?? null,
+      salespersonUser: matched.salespersonUser ?? null,
+    };
 
     if (session.accessToken) {
       await secureStorage.setItem(APP_CONFIG.storageKeys.authToken, session.accessToken);
@@ -52,11 +73,43 @@ class AuthService {
         session.refreshToken
       );
     }
+    await secureStorage.setItem(APP_CONFIG.storageKeys.userRole, session.role);
+    await secureStorage.setItem(APP_CONFIG.storageKeys.sessionExpiresAt, String(expiresAt));
+
     if (session.customer) {
       await secureStorage.setItem(
         APP_CONFIG.storageKeys.userSession,
         JSON.stringify(session.customer)
       );
+    } else {
+      await secureStorage.removeItem(APP_CONFIG.storageKeys.userSession);
+    }
+
+    if (session.adminUser) {
+      await secureStorage.setItem(
+        APP_CONFIG.storageKeys.adminSession,
+        JSON.stringify(session.adminUser)
+      );
+    } else {
+      await secureStorage.removeItem(APP_CONFIG.storageKeys.adminSession);
+    }
+
+    if (session.technicianUser) {
+      await secureStorage.setItem(
+        APP_CONFIG.storageKeys.technicianSession,
+        JSON.stringify(session.technicianUser)
+      );
+    } else {
+      await secureStorage.removeItem(APP_CONFIG.storageKeys.technicianSession);
+    }
+
+    if (session.salespersonUser) {
+      await secureStorage.setItem(
+        APP_CONFIG.storageKeys.salespersonSession,
+        JSON.stringify(session.salespersonUser)
+      );
+    } else {
+      await secureStorage.removeItem(APP_CONFIG.storageKeys.salespersonSession);
     }
 
     return session;
@@ -128,7 +181,23 @@ class AuthService {
   }
 
   /**
-   * Log out customer and clear stored session tokens
+   * Clear all local authentication session keys (used on logout and invalid/expired session cleanup)
+   */
+  async clearLocalSession(): Promise<void> {
+    await secureStorage.clearAll([
+      APP_CONFIG.storageKeys.authToken,
+      APP_CONFIG.storageKeys.refreshToken,
+      APP_CONFIG.storageKeys.userSession,
+      APP_CONFIG.storageKeys.userRole,
+      APP_CONFIG.storageKeys.adminSession,
+      APP_CONFIG.storageKeys.technicianSession,
+      APP_CONFIG.storageKeys.salespersonSession,
+      APP_CONFIG.storageKeys.sessionExpiresAt,
+    ]);
+  }
+
+  /**
+   * Log out user and clear stored session tokens
    */
   async logout(): Promise<void> {
     try {
@@ -136,19 +205,37 @@ class AuthService {
     } catch {
       // Continue clearing local storage even if API call fails
     } finally {
-      await secureStorage.clearAll([
-        APP_CONFIG.storageKeys.authToken,
-        APP_CONFIG.storageKeys.refreshToken,
-        APP_CONFIG.storageKeys.userSession,
-      ]);
+      await this.clearLocalSession();
     }
   }
 
   /**
-   * Check if customer has a valid stored token
+   * Check if stored session has expired (returns false if legacy session has no expiry key)
+   */
+  async isSessionExpired(): Promise<boolean> {
+    const raw = await secureStorage.getItem(APP_CONFIG.storageKeys.sessionExpiresAt);
+    if (!raw) return false;
+    const expiresAt = Number(raw);
+    if (!Number.isFinite(expiresAt)) return true;
+    return Date.now() > expiresAt;
+  }
+
+  /**
+   * Check if user has a valid stored token
    */
   async getStoredToken(): Promise<string | null> {
     return secureStorage.getItem(APP_CONFIG.storageKeys.authToken);
+  }
+
+  /**
+   * Get stored user role (defaults to CUSTOMER for legacy cached customer sessions)
+   */
+  async getStoredRole(): Promise<UserRole | null> {
+    const role = await secureStorage.getItem(APP_CONFIG.storageKeys.userRole);
+    if (role === 'CUSTOMER' || role === 'ADMIN' || role === 'TECHNICIAN' || role === 'SALESPERSON') {
+      return role;
+    }
+    return null;
   }
 
   /**
@@ -159,6 +246,45 @@ class AuthService {
     if (!data) return null;
     try {
       return JSON.parse(data) as Customer;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Get cached admin profile from secure store
+   */
+  async getCachedAdminUser(): Promise<AdminProfile | null> {
+    const data = await secureStorage.getItem(APP_CONFIG.storageKeys.adminSession);
+    if (!data) return null;
+    try {
+      return JSON.parse(data) as AdminProfile;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Get cached technician profile from secure store
+   */
+  async getCachedTechnicianUser(): Promise<TechnicianProfile | null> {
+    const data = await secureStorage.getItem(APP_CONFIG.storageKeys.technicianSession);
+    if (!data) return null;
+    try {
+      return JSON.parse(data) as TechnicianProfile;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Get cached salesperson profile from secure store
+   */
+  async getCachedSalespersonUser(): Promise<SalespersonProfile | null> {
+    const data = await secureStorage.getItem(APP_CONFIG.storageKeys.salespersonSession);
+    if (!data) return null;
+    try {
+      return JSON.parse(data) as SalespersonProfile;
     } catch {
       return null;
     }

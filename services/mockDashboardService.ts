@@ -1,10 +1,17 @@
 import { SolarInstallation } from '../types/solar';
 import { Ticket } from '../types/ticket';
 
+export interface SystemEnergyMetrics {
+  usedAtHome: string;
+  storedEnergy: string;
+  exportedToGrid: string;
+}
+
 export interface DashboardData {
   installation: SolarInstallation | null;
   activeTicket: Ticket | null;
   recentTickets: Ticket[];
+  energyOverview?: SystemEnergyMetrics;
 }
 
 export const mockDashboardService = {
@@ -24,6 +31,11 @@ export const mockDashboardService = {
         panels: { model: 'SP-400W', count: 13, totalCapacityKw: 5.2 },
         inverter: { model: 'SolarEdge SE5000', serialNumber: 'SE12345', capacityKw: 5.0, status: 'ONLINE' },
         warrantyExpiryDate: '2036-03-12T00:00:00Z'
+      },
+      energyOverview: {
+        usedAtHome: '12.6 kWh',
+        storedEnergy: '3.9 kWh',
+        exportedToGrid: '3.1 kWh',
       },
       activeTicket: {
         id: 'tkt_3',

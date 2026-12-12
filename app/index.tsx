@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BrandLogo } from '../components/brand/BrandLogo';
+import { getDefaultRouteForRole } from '../components/common/RoleGuard';
 import { colors } from '../constants/colors';
 import { spacing, typography } from '../constants/theme';
 import { useAuth } from '../hooks/useAuth';
@@ -12,7 +13,7 @@ const { width } = Dimensions.get('window');
 
 export default function SplashScreen() {
   const router = useRouter();
-  const { isAuthenticated, isLoading: isAuthLoading } = useAuth();
+  const { isAuthenticated, role, isLoading: isAuthLoading } = useAuth();
 
   // Animated values initialized via state
   const [fadeAnim] = useState(() => new Animated.Value(0));
@@ -40,19 +41,19 @@ export default function SplashScreen() {
       }),
     ]).start();
 
-    // 2. Transition timer to Authentication or Customer Home
+    // 2. Transition timer to Role Selection or Role Home
     const timer = setTimeout(() => {
       if (!isAuthLoading) {
         if (isAuthenticated) {
-          router.replace('/(customer)');
+          router.replace(getDefaultRouteForRole(role) as any);
         } else {
-          router.replace('/(auth)/login');
+          router.replace('/(auth)/select-role' as any);
         }
       }
     }, 2200);
 
     return () => clearTimeout(timer);
-  }, [fadeAnim, scaleAnim, progressAnim, router, isAuthenticated, isAuthLoading]);
+  }, [fadeAnim, scaleAnim, progressAnim, router, isAuthenticated, role, isAuthLoading]);
 
   // Width for the subtle gold progress line
   const progressWidth = progressAnim.interpolate({

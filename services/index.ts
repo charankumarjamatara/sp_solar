@@ -5,3 +5,6 @@ export * from './feedback/feedbackService';
 export * from './notifications/notificationService';
 export * from './storage/secureStorage';
 export * from './media/imageService';
+export * from './admin/adminService';
+export * from './technician/technicianService';
+export * from './salesperson/salespersonService';

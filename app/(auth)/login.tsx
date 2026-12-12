@@ -1,177 +1,238 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { useRouter } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  Image,
+} from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
+import { getDefaultRouteForRole } from '../../components/common/RoleGuard';
 import { AppInput } from '../../components/ui/AppInput';
 import { AppButton } from '../../components/ui/AppButton';
 import { AppCard } from '../../components/ui/AppCard';
-import { BrandLogo } from '../../components/brand/BrandLogo';
+import { LoadingView } from '../../components/ui/LoadingState';
 import { useAuth } from '../../hooks/useAuth';
+import { AUTH_ROLE_MAP, isValidUserRole } from '../../constants/authRoles';
 import { colors } from '../../constants/colors';
-import { spacing, typography } from '../../constants/theme';
+import { spacing, typography, borderRadius } from '../../constants/theme';
+import { BRAND } from '../../constants/brand';
 
 export default function LoginScreen() {
   const router = useRouter();
-  const { login, requestOtp, isLoading } = useAuth();
-  
-  const [step, setStep] = useState<'phone' | 'otp'>('phone');
-  const [phoneNumber, setPhoneNumber] = useState('');
-  const [otp, setOtp] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [countdown, setCountdown] = useState(30);
+  const { role: roleParam } = useLocalSearchParams<{ role?: string }>();
+  const { login, isLoading: isAuthLoading } = useAuth();
+
+  const hasValidRole = isValidUserRole(roleParam);
+  const selectedRole = hasValidRole ? roleParam : null;
+  const roleConfig = selectedRole ? AUTH_ROLE_MAP[selectedRole] : null;
+
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [usernameError, setUsernameError] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [generalError, setGeneralError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
-    if (step === 'otp' && countdown > 0) {
-      timer = setInterval(() => {
-        setCountdown((c) => c - 1);
-      }, 1000);
+    if (!hasValidRole) {
+      router.replace('/(auth)/select-role' as any);
     }
-    return () => {
-      if (timer) clearInterval(timer);
-    };
-  }, [step, countdown]);
+  }, [hasValidRole, router]);
 
-  const handleRequestOtp = async () => {
-    setError(null);
-    const cleanedNumber = phoneNumber.replace(/\D/g, '');
-    
-    if (cleanedNumber.length !== 10) {
-      setError('Enter a valid 10-digit mobile number.');
+  if (!selectedRole || !roleConfig) {
+    return <LoadingView message="Opening role selection..." color="navy" />;
+  }
+
+  const isBusy = isSubmitting || isAuthLoading;
+
+  const handleBackToRoleSelection = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/(auth)/select-role' as any);
+    }
+  };
+
+  const handleSignIn = async () => {
+    setUsernameError(null);
+    setPasswordError(null);
+    setGeneralError(null);
+
+    const trimmedUsername = username.trim();
+    let hasValidationError = false;
+
+    if (!trimmedUsername) {
+      setUsernameError('Username is required.');
+      hasValidationError = true;
+    }
+
+    if (!password) {
+      setPasswordError('Password is required.');
+      hasValidationError = true;
+    }
+
+    if (hasValidationError) {
       return;
     }
 
     try {
-      await requestOtp(cleanedNumber);
-      setStep('otp');
-      setCountdown(30);
-      setOtp('');
+      setIsSubmitting(true);
+      const session = await login({
+        username: trimmedUsername,
+        password,
+        expectedRole: selectedRole,
+      });
+      router.replace(getDefaultRouteForRole(session.role) as any);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Unable to connect. Check your internet connection and try again.');
+      setGeneralError(
+        err instanceof Error
+          ? err.message
+          : 'Invalid username or password. Please verify your credentials and try again.'
+      );
+    } finally {
+      setIsSubmitting(false);
     }
-  };
-
-  const handleVerifyOtp = async () => {
-    setError(null);
-    const cleanedOtp = otp.replace(/\D/g, '');
-
-    if (cleanedOtp.length !== 6) {
-      setError('That OTP is incorrect. Please try again.');
-      return;
-    }
-
-    try {
-      await login({ identifier: phoneNumber.replace(/\D/g, ''), otp: cleanedOtp });
-      router.replace('/(customer)');
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'That OTP is incorrect. Please try again.');
-    }
-  };
-
-  const handleResendOtp = async () => {
-    if (countdown > 0) return;
-    await handleRequestOtp();
   };
 
   return (
-    <ScreenWrapper scrollable contentContainerStyle={styles.container}>
-      <View style={styles.brandHeader}>
-        <BrandLogo size="md" variant="onLight" showSubtitle />
+    <ScreenWrapper
+      scrollable
+      edges={['top', 'bottom', 'left', 'right']}
+      contentContainerStyle={styles.container}
+    >
+      {/* Top Back Navigation to Role Selection */}
+      <View style={styles.topNavRow}>
+        <TouchableOpacity
+          style={styles.backButton}
+          onPress={handleBackToRoleSelection}
+          activeOpacity={0.75}
+          disabled={isBusy}
+          accessibilityRole="button"
+          accessibilityLabel="Back to role selection"
+        >
+          <Ionicons name="arrow-back" size={18} color={colors.navy[800]} />
+          <Text style={styles.backButtonText}>Change Account Type</Text>
+        </TouchableOpacity>
       </View>
 
+      {/* 1. BRAND SECTION - Official SP Solar Solutions Logo & Identity */}
+      <View style={styles.brandHeader}>
+        <View style={styles.brandRow}>
+          <View style={styles.logoWrapper}>
+            <Image
+              source={require('../../assets/brand/logo-circular.png')}
+              style={styles.brandLogo}
+              resizeMode="contain"
+              accessible
+              accessibilityLabel="SP Solar Solutions circular logo"
+            />
+          </View>
+          <View style={styles.brandTextColumn}>
+            <Text style={styles.brandTitle} numberOfLines={1}>
+              {BRAND.name}
+            </Text>
+            <Text style={styles.brandTagline} numberOfLines={1}>
+              {BRAND.tagline}
+            </Text>
+          </View>
+        </View>
+      </View>
+
+      {/* 2. LOGIN FORM CARD */}
       <AppCard style={styles.formCard} variant="elevated">
-        {step === 'phone' ? (
-          <>
-            <Text style={styles.formTitle}>Welcome Back</Text>
-            <Text style={styles.formInstructions}>
-              Access your SP Solar Solutions service account
-            </Text>
+        <View style={styles.rolePill}>
+          <Ionicons name={roleConfig.icon} size={14} color={colors.navy[800]} />
+          <Text style={styles.rolePillText}>{roleConfig.label}</Text>
+        </View>
 
-            <AppInput
-              label="Mobile Number"
-              placeholder="98765 43210"
-              value={phoneNumber}
-              onChangeText={(text) => {
-                setError(null);
-                // Allow only numbers and spaces
-                const formatted = text.replace(/[^\d ]/g, '');
-                setPhoneNumber(formatted);
-              }}
-              keyboardType="number-pad"
-              maxLength={12} // Allow space
-              leftIcon={
-                <View style={styles.countryCodeContainer}>
-                  <Text style={styles.countryCodeText}>+91</Text>
-                  <View style={styles.countryCodeDivider} />
-                </View>
-              }
-              error={error || undefined}
+        <Text style={styles.formTitle}>{roleConfig.loginTitle}</Text>
+        <Text style={styles.formSubtitle}>{roleConfig.loginSubtitle}</Text>
+
+        {/* General Error Banner */}
+        {generalError ? (
+          <View style={styles.errorBanner} accessibilityRole="alert">
+            <Ionicons name="alert-circle-outline" size={20} color="#B42318" style={styles.errorIcon} />
+            <Text style={styles.errorBannerText}>{generalError}</Text>
+          </View>
+        ) : null}
+
+        {/* Username Input */}
+        <AppInput
+          label="Username"
+          placeholder="Enter your username"
+          value={username}
+          onChangeText={(text) => {
+            setUsername(text);
+            if (usernameError) setUsernameError(null);
+            if (generalError) setGeneralError(null);
+          }}
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete="username"
+          leftIcon={
+            <Ionicons
+              name="person-outline"
+              size={19}
+              color={colors.text.secondary}
             />
+          }
+          error={usernameError || undefined}
+          editable={!isBusy}
+          containerStyle={styles.inputSpacing}
+        />
 
-            <AppButton
-              title="Get OTP"
-              variant="primary"
-              size="lg"
-              onPress={handleRequestOtp}
-              isLoading={isLoading}
-              style={styles.submitButton}
+        {/* Password Input */}
+        <AppInput
+          label="Password"
+          placeholder="Enter your password"
+          value={password}
+          onChangeText={(text) => {
+            setPassword(text);
+            if (passwordError) setPasswordError(null);
+            if (generalError) setGeneralError(null);
+          }}
+          isPassword
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete="current-password"
+          leftIcon={
+            <Ionicons
+              name="lock-closed-outline"
+              size={19}
+              color={colors.text.secondary}
             />
-          </>
-        ) : (
-          <>
-            <Text style={styles.formTitle}>Verify Your Number</Text>
-            <Text style={styles.formInstructions}>
-              Enter the 6-digit OTP sent to your mobile number
-            </Text>
+          }
+          error={passwordError || undefined}
+          editable={!isBusy}
+          containerStyle={styles.inputSpacing}
+          onSubmitEditing={handleSignIn}
+          returnKeyType="done"
+        />
 
-            <AppInput
-              label="Six-digit OTP"
-              placeholder="••••••"
-              value={otp}
-              onChangeText={(text) => {
-                setError(null);
-                setOtp(text.replace(/\D/g, ''));
-                if (text.length === 6) {
-                  // Optionally auto-submit, but keeping it explicit via button is fine
-                }
-              }}
-              keyboardType="number-pad"
-              maxLength={6}
-              error={error || undefined}
-              style={styles.otpInput}
-            />
-
-            <AppButton
-              title="Verify & Continue"
-              variant="primary"
-              size="lg"
-              onPress={handleVerifyOtp}
-              isLoading={isLoading}
-              style={styles.submitButton}
-            />
-
-            <View style={styles.resendContainer}>
-              <TouchableOpacity 
-                onPress={handleResendOtp} 
-                disabled={countdown > 0 || isLoading}
-                activeOpacity={0.7}
-              >
-                <Text style={[
-                  styles.resendText,
-                  (countdown > 0 || isLoading) && styles.resendTextDisabled
-                ]}>
-                  {countdown > 0 ? `Resend OTP in ${countdown}s` : 'Resend OTP'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </>
-        )}
+        {/* Sign In CTA */}
+        <AppButton
+          title={`Sign In as ${roleConfig.label}`}
+          variant="primary"
+          size="lg"
+          onPress={handleSignIn}
+          isLoading={isBusy}
+          disabled={isBusy}
+          style={styles.submitButton}
+        />
       </AppCard>
 
+      {/* 3. SUPPORT FOOTER */}
       <View style={styles.supportContainer}>
-        <Text style={styles.supportText}>Need help?</Text>
-        <TouchableOpacity activeOpacity={0.7}>
-          <Text style={styles.supportLink}>Contact SP Solar Solutions</Text>
+        <Text style={styles.supportText}>Need help accessing your account?</Text>
+        <TouchableOpacity
+          activeOpacity={0.7}
+          onPress={handleBackToRoleSelection}
+          accessibilityRole="button"
+        >
+          <Text style={styles.supportLink}>Switch Account Type</Text>
         </TouchableOpacity>
       </View>
     </ScreenWrapper>
@@ -181,16 +242,97 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   container: {
     justifyContent: 'center',
-    paddingVertical: spacing['3xl'],
+    paddingVertical: spacing.xl,
+    paddingHorizontal: spacing.md,
     flexGrow: 1,
+    maxWidth: 480,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  topNavRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: spacing.lg,
+  },
+  backButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: borderRadius.pill,
+  },
+  backButtonText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: colors.navy[800],
   },
   brandHeader: {
     alignItems: 'center',
-    marginBottom: spacing['2xl'],
+    marginBottom: spacing.xl,
+  },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  logoWrapper: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    overflow: 'hidden',
+    backgroundColor: colors.navy[900],
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderColor: colors.gold[500],
+  },
+  brandLogo: {
+    width: 40,
+    height: 40,
+  },
+  brandTextColumn: {
+    marginLeft: spacing.sm + 2,
+    justifyContent: 'center',
+  },
+  brandTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: colors.navy[800],
+    letterSpacing: -0.2,
+  },
+  brandTagline: {
+    fontSize: 11,
+    fontWeight: '500',
+    color: colors.text.secondary,
+    marginTop: 1,
+    letterSpacing: 0.1,
   },
   formCard: {
     padding: spacing.xl,
+    borderRadius: borderRadius.large,
+    backgroundColor: colors.surface,
     marginBottom: spacing.xl,
+  },
+  rolePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 5,
+    backgroundColor: colors.gold[100],
+    borderWidth: 1,
+    borderColor: colors.gold[300],
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: borderRadius.pill,
+    marginBottom: spacing.sm,
+  },
+  rolePillText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: colors.navy[800],
   },
   formTitle: {
     fontSize: typography.headingLarge.fontSize,
@@ -198,48 +340,38 @@ const styles = StyleSheet.create({
     color: colors.primary.navy,
     marginBottom: spacing.xs,
   },
-  formInstructions: {
+  formSubtitle: {
     fontSize: typography.body.fontSize,
     color: colors.text.secondary,
     lineHeight: typography.body.lineHeight,
     marginBottom: spacing.xl,
   },
-  countryCodeContainer: {
+  errorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingLeft: spacing.sm,
+    backgroundColor: '#FEF3F2',
+    borderWidth: 1,
+    borderColor: '#FECDCA',
+    borderRadius: borderRadius.medium,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginBottom: spacing.lg,
   },
-  countryCodeText: {
-    fontSize: typography.body.fontSize,
-    color: colors.text.primary,
+  errorIcon: {
+    marginRight: 8,
+  },
+  errorBannerText: {
+    flex: 1,
+    fontSize: 13,
+    color: '#B42318',
     fontWeight: '500',
+    lineHeight: 18,
   },
-  countryCodeDivider: {
-    width: 1,
-    height: 20,
-    backgroundColor: colors.border.light,
-    marginLeft: spacing.sm,
-    marginRight: spacing.xs,
+  inputSpacing: {
+    marginBottom: spacing.md,
   },
   submitButton: {
     marginTop: spacing.md,
-  },
-  otpInput: {
-    letterSpacing: 8,
-    textAlign: 'center',
-    fontSize: typography.headingLarge.fontSize,
-  },
-  resendContainer: {
-    alignItems: 'center',
-    marginTop: spacing.lg,
-  },
-  resendText: {
-    fontSize: typography.bodyMedium.fontSize,
-    color: colors.primary.navy,
-    fontWeight: '600',
-  },
-  resendTextDisabled: {
-    color: colors.text.muted,
   },
   supportContainer: {
     alignItems: 'center',

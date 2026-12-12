@@ -9,7 +9,7 @@ import {
   TextInput,
   Platform,
 } from 'react-native';
-import { useRouter, useFocusEffect } from 'expo-router';
+import { useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../../components/common/ScreenWrapper';
 import { TicketCard } from '../../../components/tickets/TicketCard';
@@ -36,9 +36,31 @@ const FILTER_OPTIONS: FilterOption[] = [
 
 export default function MyTicketsScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ status?: string }>();
 
   const [allTickets, setAllTickets] = useState<Ticket[]>([]);
-  const [selectedStatus, setSelectedStatus] = useState<TicketStatus | 'ALL'>('ALL');
+  const [filterOverride, setFilterOverride] = useState<TicketStatus | 'ALL' | null>(null);
+
+  // Derive active status filter: explicit user selection takes priority over initial navigation route param
+  const selectedStatus: TicketStatus | 'ALL' = useMemo(() => {
+    if (filterOverride !== null) {
+      return filterOverride;
+    }
+    if (params.status === 'RESOLVED') return 'RESOLVED';
+    if (['IN_PROGRESS', 'RAISED', 'ASSIGNED'].includes(params.status || '')) {
+      return params.status as TicketStatus;
+    }
+    return 'ALL';
+  }, [filterOverride, params.status]);
+
+  const setSelectedStatus = (val: TicketStatus | 'ALL' | ((prev: TicketStatus | 'ALL') => TicketStatus | 'ALL')) => {
+    if (typeof val === 'function') {
+      setFilterOverride(val(selectedStatus));
+    } else {
+      setFilterOverride(val);
+    }
+  };
+
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -191,17 +213,10 @@ export default function MyTicketsScreen() {
   // Header Component containing Screen Intro, Summary Stats, Search Field, and Filter Chips
   const renderListHeader = () => (
     <View style={styles.headerContainer}>
-      {/* 1. Screen Introduction */}
+      {/* 1. Header & Quick Action Row */}
       <View style={styles.introRow}>
         <View style={styles.introTextWrapper}>
-          <View style={styles.introTitleRow}>
-            <Text style={styles.introTitle}>My Service Tickets</Text>
-            <View style={styles.totalBadge}>
-              <Text style={styles.totalBadgeText}>
-                {totalCount} {totalCount === 1 ? 'Ticket' : 'Tickets'}
-              </Text>
-            </View>
-          </View>
+          <Text style={styles.introTitle}>My Service Tickets</Text>
           <Text style={styles.introSubtitle}>
             Track and manage your residential solar requests.
           </Text>
@@ -505,30 +520,12 @@ const styles = StyleSheet.create({
     flex: 1,
     marginRight: spacing.sm,
   },
-  introTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    marginBottom: 3,
-  },
   introTitle: {
     fontSize: 21,
     fontWeight: '700',
     color: colors.navy[800],
     letterSpacing: -0.3,
-  },
-  totalBadge: {
-    backgroundColor: colors.navy[50],
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: borderRadius.pill,
-    borderWidth: 1,
-    borderColor: colors.navy[100],
-  },
-  totalBadgeText: {
-    fontSize: 10.5,
-    fontWeight: '700',
-    color: colors.navy[700],
+    marginBottom: 3,
   },
   introSubtitle: {
     fontSize: 12.5,
@@ -543,6 +540,8 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderRadius: borderRadius.pill,
     gap: 3,
+    alignSelf: 'flex-start',
+    marginTop: 2,
     ...Platform.select({
       ios: {
         shadowColor: colors.gold[700],

@@ -30,7 +30,7 @@ export default function ProfileScreen() {
     try {
       await logout();
       setShowLogoutConfirm(false);
-      router.replace('/(auth)/login');
+      router.replace('/(auth)/select-role' as any);
     } catch (err) {
       console.warn('Logout failed:', err);
       setIsLoggingOut(false);
@@ -129,8 +129,8 @@ export default function ProfileScreen() {
 
             <Text style={styles.logoutModalTitle}>Sign Out</Text>
             <Text style={styles.logoutModalBody}>
-              Are you sure you want to sign out of SP Solar Solutions? You will need to log in with
-              your phone number and OTP again to access your solar service requests.
+              Are you sure you want to sign out of SP Solar Solutions? You will need to sign in with
+              your username and password again to access your solar service requests.
             </Text>
 
             <View style={styles.logoutModalActions}>

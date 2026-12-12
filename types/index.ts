@@ -6,3 +6,5 @@ export * from './technician';
 export * from './ticket';
 export * from './feedback';
 export * from './notification';
+export * from './admin';
+export * from './salesperson';

@@ -32,6 +32,9 @@ export default function RootLayout() {
             }}
           />
           <Stack.Screen name="(customer)" options={{ headerShown: false }} />
+          <Stack.Screen name="(admin)" options={{ headerShown: false }} />
+          <Stack.Screen name="(technician)" options={{ headerShown: false }} />
+          <Stack.Screen name="(salesperson)" options={{ headerShown: false }} />
           <Stack.Screen name="(auth)" options={{ headerShown: false }} />
         </Stack>
       </AuthProvider>

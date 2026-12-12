@@ -82,9 +82,14 @@ export const TicketProgressTimeline: React.FC<TicketProgressTimelineProps> = ({
         return 'COMPLETED';
 
       case 'RESOLVED':
-        if (currentStatus === 'RAISED' || currentStatus === 'ASSIGNED' || currentStatus === 'IN_PROGRESS') {
+        if (
+          currentStatus === 'RAISED' ||
+          currentStatus === 'ASSIGNED' ||
+          currentStatus === 'IN_PROGRESS'
+        ) {
           return 'PENDING';
         }
+        if (currentStatus === 'AWAITING_ADMIN_REVIEW') return 'CURRENT';
         if (currentStatus === 'RESOLVED' && !hasFeedback) return 'CURRENT';
         return 'COMPLETED';
 
@@ -118,6 +123,9 @@ export const TicketProgressTimeline: React.FC<TicketProgressTimelineProps> = ({
   const getStageDescription = (stage: StageConfig, state: 'COMPLETED' | 'CURRENT' | 'PENDING') => {
     if (stage.key === 'ASSIGNED' && hasTechnician && technicianName) {
       return `Specialist ${technicianName} assigned to site inspection.`;
+    }
+    if (stage.key === 'RESOLVED' && currentStatus === 'AWAITING_ADMIN_REVIEW') {
+      return 'Repair completed by technician; awaiting Operations Admin verification.';
     }
     if (stage.key === 'FEEDBACK') {
       if (state === 'COMPLETED') return 'Customer review submitted and verified.';

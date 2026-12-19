@@ -4,6 +4,5 @@ export * from './forms';
 export * from './feedback';
 export * from './common';
 export * from './brand';
-export * from './admin';
 export * from './technician';
 export * from './salesperson';

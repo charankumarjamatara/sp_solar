@@ -1,6 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useMemo } from 'react';
 import {
-  AdminProfile,
   AuthSession,
   Customer,
   LoginCredentials,
@@ -13,7 +12,6 @@ import { authService } from '../services/auth/authService';
 interface AuthContextType {
   role: UserRole | null;
   customer: Customer | null;
-  adminUser: AdminProfile | null;
   technicianUser: TechnicianProfile | null;
   salespersonUser: SalespersonProfile | null;
   token: string | null;
@@ -30,7 +28,6 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [role, setRole] = useState<UserRole | null>(null);
   const [customer, setCustomer] = useState<Customer | null>(null);
-  const [adminUser, setAdminUser] = useState<AdminProfile | null>(null);
   const [technicianUser, setTechnicianUser] = useState<TechnicianProfile | null>(null);
   const [salespersonUser, setSalespersonUser] = useState<SalespersonProfile | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -47,7 +44,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           storedRole,
           isExpired,
           cachedCustomer,
-          cachedAdmin,
           cachedTechnician,
           cachedSalesperson,
         ] = await Promise.all([
@@ -55,7 +51,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           authService.getStoredRole(),
           authService.isSessionExpired(),
           authService.getCachedCustomer(),
-          authService.getCachedAdminUser(),
           authService.getCachedTechnicianUser(),
           authService.getCachedSalespersonUser(),
         ]);
@@ -68,19 +63,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               storedRole ||
               (cachedCustomer
                 ? 'CUSTOMER'
-                : cachedAdmin
-                  ? 'ADMIN'
-                  : cachedTechnician
-                    ? 'TECHNICIAN'
-                    : cachedSalesperson
-                      ? 'SALESPERSON'
-                      : null);
+                : cachedTechnician
+                  ? 'TECHNICIAN'
+                  : cachedSalesperson
+                    ? 'SALESPERSON'
+                    : null);
 
-            if (resolvedRole === 'ADMIN' && cachedAdmin) {
-              setToken(storedToken);
-              setRole('ADMIN');
-              setAdminUser(cachedAdmin);
-            } else if (resolvedRole === 'TECHNICIAN' && cachedTechnician) {
+            if (resolvedRole === 'TECHNICIAN' && cachedTechnician) {
               setToken(storedToken);
               setRole('TECHNICIAN');
               setTechnicianUser(cachedTechnician);
@@ -96,7 +85,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               setRole('CUSTOMER');
               setCustomer(cachedCustomer);
             } else {
-              // Invalid or mismatched cached session: clear it so user returns to role selection
+              // Unsupported (e.g. legacy ADMIN) or invalid session: clear it so user returns to role selection
               await authService.clearLocalSession();
             }
           }
@@ -125,7 +114,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setToken(session.accessToken);
       setRole(session.role);
       setCustomer(session.customer);
-      setAdminUser(session.adminUser ?? null);
       setTechnicianUser(session.technicianUser ?? null);
       setSalespersonUser(session.salespersonUser ?? null);
       return session;
@@ -142,7 +130,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setToken(null);
       setRole(null);
       setCustomer(null);
-      setAdminUser(null);
       setTechnicianUser(null);
       setSalespersonUser(null);
       setIsLoading(false);
@@ -173,12 +160,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     () => ({
       role,
       customer,
-      adminUser,
       technicianUser,
       salespersonUser,
       token,
       isAuthenticated: Boolean(
-        token && (customer || adminUser || technicianUser || salespersonUser)
+        token && (customer || technicianUser || salespersonUser)
       ),
       isLoading,
       login,
@@ -186,7 +172,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       updateCustomerProfile,
       refreshProfile,
     }),
-    [role, customer, adminUser, technicianUser, salespersonUser, token, isLoading]
+    [role, customer, technicianUser, salespersonUser, token, isLoading]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

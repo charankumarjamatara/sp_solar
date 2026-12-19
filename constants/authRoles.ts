@@ -1,8 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import { UserRole } from '../types/auth';
+import { MobileUserRole } from '../types/auth';
 
 export interface RoleOptionConfig {
-  role: UserRole;
+  role: MobileUserRole;
   label: string;
   loginTitle: string;
   cardDescription: string;
@@ -18,14 +18,6 @@ export const AUTH_ROLE_OPTIONS: RoleOptionConfig[] = [
     cardDescription: 'Access your solar service and support.',
     loginSubtitle: 'Sign in to access your solar system and service tickets.',
     icon: 'person-outline',
-  },
-  {
-    role: 'ADMIN',
-    label: 'Admin',
-    loginTitle: 'Admin Login',
-    cardDescription: 'Manage operations and service activities.',
-    loginSubtitle: 'Sign in to oversee tickets, technicians, customers, and leads.',
-    icon: 'shield-checkmark-outline',
   },
   {
     role: 'TECHNICIAN',
@@ -45,15 +37,13 @@ export const AUTH_ROLE_OPTIONS: RoleOptionConfig[] = [
   },
 ];
 
-export const AUTH_ROLE_MAP: Record<UserRole, RoleOptionConfig> = {
+export const AUTH_ROLE_MAP: Record<MobileUserRole, RoleOptionConfig> = {
   CUSTOMER: AUTH_ROLE_OPTIONS[0],
-  ADMIN: AUTH_ROLE_OPTIONS[1],
-  TECHNICIAN: AUTH_ROLE_OPTIONS[2],
-  SALESPERSON: AUTH_ROLE_OPTIONS[3],
+  TECHNICIAN: AUTH_ROLE_OPTIONS[1],
+  SALESPERSON: AUTH_ROLE_OPTIONS[2],
 };
 
-export const isValidUserRole = (value: unknown): value is UserRole =>
+export const isValidUserRole = (value: unknown): value is MobileUserRole =>
   value === 'CUSTOMER' ||
-  value === 'ADMIN' ||
   value === 'TECHNICIAN' ||
   value === 'SALESPERSON';

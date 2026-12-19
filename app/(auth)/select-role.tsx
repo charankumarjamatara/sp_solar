@@ -60,7 +60,7 @@ export default function SelectRoleScreen() {
         </Text>
       </View>
 
-      {/* Four Role Selection Cards */}
+      {/* Three Role Selection Cards */}
       <View style={styles.cardsStack}>
         {AUTH_ROLE_OPTIONS.map((option) => (
           <AppCard

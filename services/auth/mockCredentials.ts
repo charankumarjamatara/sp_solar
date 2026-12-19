@@ -1,24 +1,22 @@
 import {
-  AdminProfile,
   Customer,
+  MobileUserRole,
   SalespersonProfile,
   TechnicianProfile,
-  UserRole,
 } from '../../types';
 
 /**
  * Demonstration Credentials Fixture (Frontend Demonstration / Client-Approval Phase)
  *
  * NOTE: These accounts are mock fixtures for frontend demonstration only.
- * When backend authentication is developed, this mock implementation will be
- * replaced with the live SP Solar authentication API.
+ * The Admin portal has been removed from the mobile app and is planned as a
+ * separate web application.
  */
 export interface DemoUserAccount {
   username: string;
   password: string;
-  role: UserRole;
+  role: MobileUserRole;
   customer?: Customer;
-  adminUser?: AdminProfile;
   technicianUser?: TechnicianProfile;
   salespersonUser?: SalespersonProfile;
 }
@@ -60,19 +58,6 @@ export const DEMO_USER_ACCOUNTS: DemoUserAccount[] = [
         country: 'USA',
       },
       createdAt: '2026-02-01T10:00:00.000Z',
-    },
-  },
-  {
-    username: 'admin',
-    password: 'Admin@2026',
-    role: 'ADMIN',
-    adminUser: {
-      id: 'adm_demo_001',
-      name: 'Vikram Nair',
-      email: 'vikram.nair@spsolar.com',
-      phoneNumber: '+91 99001 11223',
-      title: 'Operations Administrator',
-      department: 'Field Service & Dispatch',
     },
   },
   {

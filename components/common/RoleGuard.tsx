@@ -11,15 +11,14 @@ export interface RoleGuardProps {
 
 export const getDefaultRouteForRole = (role: UserRole | null): string => {
   switch (role) {
-    case 'ADMIN':
-      return '/(admin)';
     case 'TECHNICIAN':
       return '/(technician)';
     case 'SALESPERSON':
       return '/(salesperson)';
     case 'CUSTOMER':
-    default:
       return '/(customer)';
+    default:
+      return '/(auth)/select-role';
   }
 };
 

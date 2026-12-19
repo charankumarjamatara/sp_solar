@@ -1,7 +1,7 @@
 import { apiClient } from '../api/client';
 import { secureStorage } from '../storage/secureStorage';
 import { APP_CONFIG } from '../../config';
-import { AUTH_ROLE_MAP } from '../../constants/authRoles';
+import { AUTH_ROLE_MAP, isValidUserRole } from '../../constants/authRoles';
 import {
   AdminProfile,
   AuthSession,
@@ -38,9 +38,17 @@ class AuthService {
       throw new Error('Invalid username or password. Please verify your credentials and try again.');
     }
 
+    // Admin portal is no longer part of the mobile app (planned as separate web application).
+    if (!isValidUserRole(matched.role)) {
+      throw new Error('This account type is not supported in the mobile application.');
+    }
+
     // Critical Role Verification: Do not trust the UI-selected role blindly.
     if (credentials.expectedRole && matched.role !== credentials.expectedRole) {
-      const expectedLabel = AUTH_ROLE_MAP[credentials.expectedRole]?.loginTitle || credentials.expectedRole;
+      const expectedLabel =
+        isValidUserRole(credentials.expectedRole)
+          ? AUTH_ROLE_MAP[credentials.expectedRole].loginTitle
+          : credentials.expectedRole;
       throw new Error(
         `These credentials are not authorized for ${expectedLabel}. Please return to role selection and choose the matching account type.`
       );
@@ -48,7 +56,6 @@ class AuthService {
 
     const entityId =
       matched.customer?.id ||
-      matched.adminUser?.id ||
       matched.technicianUser?.id ||
       matched.salespersonUser?.id ||
       'user';
@@ -59,7 +66,7 @@ class AuthService {
       expiresIn: SESSION_DURATION_SECONDS,
       role: matched.role,
       customer: matched.customer ?? null,
-      adminUser: matched.adminUser ?? null,
+      adminUser: null,
       technicianUser: matched.technicianUser ?? null,
       salespersonUser: matched.salespersonUser ?? null,
     };
@@ -85,14 +92,8 @@ class AuthService {
       await secureStorage.removeItem(APP_CONFIG.storageKeys.userSession);
     }
 
-    if (session.adminUser) {
-      await secureStorage.setItem(
-        APP_CONFIG.storageKeys.adminSession,
-        JSON.stringify(session.adminUser)
-      );
-    } else {
-      await secureStorage.removeItem(APP_CONFIG.storageKeys.adminSession);
-    }
+    // Always remove any stale admin session key on mobile login
+    await secureStorage.removeItem(APP_CONFIG.storageKeys.adminSession);
 
     if (session.technicianUser) {
       await secureStorage.setItem(

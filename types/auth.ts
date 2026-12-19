@@ -3,9 +3,15 @@ import { SalespersonProfile } from './salesperson';
 import { TechnicianProfile } from './technician';
 
 /**
- * Supported application user roles across the unified SP Solar Solutions mobile app.
+ * Supported mobile application user roles (Admin portal is now web-only).
  */
-export type UserRole = 'CUSTOMER' | 'ADMIN' | 'TECHNICIAN' | 'SALESPERSON';
+export type MobileUserRole = 'CUSTOMER' | 'TECHNICIAN' | 'SALESPERSON';
+
+/**
+ * Shared operational role union kept compatible with preserved services
+ * (including future separate Admin web application integration).
+ */
+export type UserRole = MobileUserRole | 'ADMIN';
 
 export interface AdminProfile {
   id: string;

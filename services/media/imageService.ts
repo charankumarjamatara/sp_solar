@@ -80,6 +80,37 @@ class ImageService {
    * Validate image size and format constraints
    */
   validateImage(image: PickedImage): { isValid: boolean; error?: string } {
+    if (!image.uri) {
+      return {
+        isValid: false,
+        error: 'Selected image file is missing a valid path.',
+      };
+    }
+
+    const allowedMimeTypes: readonly string[] = APP_CONFIG.uploadLimits.allowedMimeTypes;
+    const normalizedMime = image.type?.toLowerCase();
+    const effectiveMime = normalizedMime === 'image/jpg' ? 'image/jpeg' : normalizedMime;
+
+    if (effectiveMime && !allowedMimeTypes.includes(effectiveMime)) {
+      return {
+        isValid: false,
+        error: 'Unsupported image format. Please choose a JPG, PNG, or WEBP photo.',
+      };
+    }
+
+    if (!effectiveMime && image.name) {
+      const lowerName = image.name.toLowerCase();
+      const hasValidExt = ['.jpg', '.jpeg', '.png', '.webp'].some((ext) =>
+        lowerName.endsWith(ext)
+      );
+      if (!hasValidExt) {
+        return {
+          isValid: false,
+          error: 'Unsupported file type. Please choose a JPG, PNG, or WEBP photo.',
+        };
+      }
+    }
+
     if (image.sizeBytes) {
       const maxBytes = APP_CONFIG.uploadLimits.maxFileSizeMb * 1024 * 1024;
       if (image.sizeBytes > maxBytes) {

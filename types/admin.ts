@@ -1,6 +1,6 @@
 import { Customer } from './customer';
 import { InstallationStatus, SolarInstallation } from './solar';
-import { Technician } from './technician';
+import { DailyReportAttachment, Technician } from './technician';
 import { Ticket, TicketCategory, TicketStatus } from './ticket';
 
 /**
@@ -27,14 +27,20 @@ export type DailyWorkReportStatus = 'COMPLETED' | 'IN_PROGRESS' | 'FOLLOW_UP_REQ
 export interface DailyWorkReport {
   id: string;
   technicianId: string;
+  technicianName?: string;
   date: string;
   ticketId?: string;
   ticketNumber?: string;
   customerName?: string;
   location: string;
   summary: string;
+  pendingWork?: string;
+  problemsEncountered?: string;
+  additionalNotes?: string;
+  totalJobsCompleted?: number;
   hoursSpent: number;
   status: DailyWorkReportStatus;
+  attachments?: DailyReportAttachment[];
 }
 
 export interface AdminTechnician extends Technician {
@@ -152,6 +158,8 @@ export interface DailyOperationalSummary {
 export interface AdminDashboardSummary {
   totalTickets: number;
   openPendingTickets: number;
+  raisedTicketsCount: number;
+  assignedTicketsCount: number;
   inProgressTickets: number;
   resolvedTickets: number;
   totalTechnicians: number;

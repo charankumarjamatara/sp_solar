@@ -3,12 +3,11 @@ import { View, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { AppCard } from '../ui/AppCard';
 import { StatusPill } from '../ui/StatusPill';
-import { AdminTokenPill } from '../admin/AdminTokenPill';
 import { AdminTicket } from '../../types/admin';
 import {
   formatDate,
+  formatRelativeTime,
   getTicketCategoryLabel,
-  getTicketPriorityMeta,
 } from '../../utils/formatters';
 import { colors } from '../../constants/colors';
 import { borderRadius, shadows, spacing } from '../../constants/theme';
@@ -18,81 +17,56 @@ export interface TechnicianJobCardProps {
   onPress: () => void;
 }
 
+/**
+ * Clean Technician Job Card aligned with the Customer portal and
+ * redesigned Technician home page: single status pill, readable wrapped
+ * issue title, customer + location, and relevant update/date footer.
+ */
 export const TechnicianJobCard: React.FC<TechnicianJobCardProps> = ({
   job,
   onPress,
 }) => {
-  const priorityMeta = getTicketPriorityMeta(job.priority);
-  const categoryLabel = job.categoryLabel || getTicketCategoryLabel(job.category);
-  const isNewUnacknowledged = job.status === 'ASSIGNED' && !job.acknowledgedAt;
+  const issueTitle = job.categoryLabel || getTicketCategoryLabel(job.category);
+  const location = job.customerCity || job.installationName;
+  const latestUpdate = job.updates?.[job.updates.length - 1];
+
+  const dateOrUpdateText = latestUpdate
+    ? `${latestUpdate.title} · ${formatRelativeTime(latestUpdate.timestamp)}`
+    : job.assignedAt
+      ? `Assigned ${formatDate(job.assignedAt)}`
+      : `Created ${formatDate(job.createdAt)}`;
 
   return (
     <AppCard onPress={onPress} style={styles.card} variant="elevated">
-      {/* Top Row: Ticket ID, Priority & Status */}
+      {/* 1. Ticket ID & Single Status Label */}
       <View style={styles.topRow}>
-        <View style={styles.leftBadges}>
-          <Text style={styles.ticketNumber}>#{job.ticketNumber}</Text>
-          <AdminTokenPill token={priorityMeta} size="sm" />
+        <View style={styles.ticketIdRow}>
+          <Text style={styles.idPrefix}>#</Text>
+          <Text style={styles.idNumber}>{job.ticketNumber}</Text>
         </View>
-        <StatusPill status={job.status} size="sm" />
+
+        <StatusPill status={job.status} size="sm" showDot={false} />
       </View>
 
-      {/* Category & Issue Description */}
-      <Text style={styles.categoryTitle} numberOfLines={1}>
-        {categoryLabel}
-      </Text>
-      <Text style={styles.description} numberOfLines={2}>
-        {job.description}
+      {/* 2. Issue Title (wraps cleanly on narrow screens) */}
+      <Text style={styles.issueTitle} numberOfLines={2}>
+        {issueTitle}
       </Text>
 
-      {/* Customer & Location */}
-      <View style={styles.metaSection}>
-        <View style={styles.metaRow}>
-          <Ionicons
-            name="person-outline"
-            size={13}
-            color={colors.text.secondary}
-            style={styles.metaIcon}
-          />
-          <Text style={styles.metaText} numberOfLines={1}>
-            {job.customerName}
-          </Text>
-        </View>
+      {/* 3. Customer Name & Location */}
+      <Text style={styles.customerMeta} numberOfLines={2}>
+        {job.customerName}
+        {location ? ` · ${location}` : ''}
+      </Text>
 
-        <View style={styles.metaRow}>
-          <Ionicons
-            name="location-outline"
-            size={13}
-            color={colors.text.secondary}
-            style={styles.metaIcon}
-          />
-          <Text style={styles.metaText} numberOfLines={1}>
-            {job.customerCity || job.installationName || 'Service Site'}
-          </Text>
-        </View>
-      </View>
-
-      {/* Footer: Assignment Date & Action Cue */}
+      {/* 4. Footer: Relevant Update / Date & Navigation Cue */}
       <View style={styles.footerRow}>
-        <View style={styles.footerLeft}>
-          <Ionicons
-            name="calendar-outline"
-            size={12}
-            color={colors.text.muted}
-            style={{ marginRight: 4 }}
-          />
-          <Text style={styles.assignedDateText}>
-            Assigned {formatDate(job.assignedAt || job.createdAt)}
-          </Text>
-          {isNewUnacknowledged ? (
-            <View style={styles.newPill}>
-              <Text style={styles.newPillText}>NEW</Text>
-            </View>
-          ) : null}
-        </View>
+        <Text style={styles.updateText} numberOfLines={1}>
+          {dateOrUpdateText}
+        </Text>
 
-        <View style={styles.actionRow}>
-          <Text style={styles.actionText}>Open Job</Text>
+        <View style={styles.viewDetailsRow}>
+          <Text style={styles.actionText}>View Details</Text>
           <Ionicons name="chevron-forward" size={14} color={colors.navy[800]} />
         </View>
       </View>
@@ -115,46 +89,37 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: spacing.xs,
+    gap: 8,
   },
-  leftBadges: {
+  ticketIdRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs,
   },
-  ticketNumber: {
-    fontSize: 13.5,
+  idPrefix: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.gold[700],
+  },
+  idNumber: {
+    fontSize: 13,
     fontWeight: '700',
     color: colors.navy[800],
+    marginLeft: 1,
     letterSpacing: 0.2,
   },
-  categoryTitle: {
+  issueTitle: {
     fontSize: 15,
+    lineHeight: 21,
     fontWeight: '700',
     color: colors.text.primary,
-    marginBottom: 3,
+    marginBottom: 4,
   },
-  description: {
-    fontSize: 12.5,
+  customerMeta: {
+    fontSize: 13,
     lineHeight: 18,
-    color: colors.text.secondary,
-    marginBottom: spacing.xs + 2,
-  },
-  metaSection: {
-    gap: 3,
-    marginBottom: spacing.xs + 2,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  metaIcon: {
-    marginRight: 5,
-  },
-  metaText: {
-    fontSize: 12,
     fontWeight: '500',
     color: colors.text.secondary,
-    flex: 1,
+    marginBottom: spacing.sm,
   },
   footerRow: {
     flexDirection: 'row',
@@ -163,33 +128,15 @@ const styles = StyleSheet.create({
     paddingTop: spacing.xs + 2,
     borderTopWidth: 1,
     borderTopColor: colors.border.subtle,
+    gap: 8,
   },
-  footerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  updateText: {
     flex: 1,
-    marginRight: spacing.xs,
+    fontSize: 11.5,
+    fontWeight: '400',
+    color: colors.text.secondary,
   },
-  assignedDateText: {
-    fontSize: 11,
-    color: colors.text.muted,
-    fontWeight: '500',
-  },
-  newPill: {
-    marginLeft: 6,
-    backgroundColor: colors.gold[100],
-    borderWidth: 1,
-    borderColor: colors.gold[400],
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: borderRadius.pill,
-  },
-  newPillText: {
-    fontSize: 9.5,
-    fontWeight: '800',
-    color: colors.gold[900],
-  },
-  actionRow: {
+  viewDetailsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,

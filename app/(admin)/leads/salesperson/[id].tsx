@@ -9,6 +9,7 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../../../components/common/ScreenWrapper';
+import { OperationalSubHeader } from '../../../../components/common/OperationalDashboard';
 import { AppCard } from '../../../../components/ui/AppCard';
 import { AppAvatar } from '../../../../components/ui/AppAvatar';
 import { LoadingView } from '../../../../components/ui/LoadingState';
@@ -121,22 +122,11 @@ export default function AdminSalespersonDetailScreen() {
       isRefreshing={isRefreshing}
       contentContainerStyle={styles.scrollContent}
     >
-      <View style={styles.topHeader}>
-        <TouchableOpacity
-          style={styles.backBtn}
-          onPress={() => router.back()}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-        >
-          <Ionicons name="arrow-back" size={20} color={colors.navy[800]} />
-        </TouchableOpacity>
-        <View style={styles.headerTextCol}>
-          <Text style={styles.headerEyebrow}>Salesperson Report</Text>
-          <Text style={styles.headerTitle} numberOfLines={1}>
-            {salesperson.name}
-          </Text>
-        </View>
-      </View>
+      <OperationalSubHeader
+        eyebrow="Salesperson Report"
+        title={salesperson.name}
+        onBack={() => router.back()}
+      />
 
       <View style={styles.body}>
         {/* Profile Card */}
@@ -192,7 +182,7 @@ export default function AdminSalespersonDetailScreen() {
           <View style={styles.targetBox}>
             <View style={styles.targetHeader}>
               <Text style={styles.targetLabel}>
-                Monthly Attainment: {formatCurrencyInr(salesperson.monthlyRevenueInr)} /{' '}
+                Monthly Target: {formatCurrencyInr(salesperson.monthlyRevenueInr)} /{' '}
                 {formatCurrencyInr(salesperson.monthlyTargetInr)}
               </Text>
               <Text style={styles.targetPct}>{targetPct}%</Text>

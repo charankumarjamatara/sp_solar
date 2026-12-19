@@ -52,6 +52,16 @@ export interface TechnicianDashboardSummary {
 
 export type TechnicianReportStatus = 'COMPLETED' | 'IN_PROGRESS' | 'FOLLOW_UP_REQUIRED';
 
+export interface DailyReportAttachment {
+  id: string;
+  uri: string;
+  name?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  caption?: string;
+  addedAt: string;
+}
+
 export interface TechnicianDailyReport {
   id: string;
   technicianId: string;
@@ -66,6 +76,7 @@ export interface TechnicianDailyReport {
   totalJobsCompleted: number;
   hoursSpent?: number;
   status: TechnicianReportStatus;
+  attachments?: DailyReportAttachment[];
   submittedAt: string;
 }
 
@@ -80,6 +91,7 @@ export interface SubmitTechnicianDailyReportPayload {
   totalJobsCompleted: number;
   hoursSpent?: number;
   status?: TechnicianReportStatus;
+  attachments?: DailyReportAttachment[];
 }
 
 export interface StagedRepairPhoto {

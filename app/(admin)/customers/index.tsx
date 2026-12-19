@@ -173,10 +173,7 @@ export default function AdminCustomersListScreen() {
                   </View>
                 ) : null}
               </View>
-              <View style={styles.viewMore}>
-                <Text style={styles.viewMoreText}>Details</Text>
-                <Ionicons name="chevron-forward" size={14} color={colors.navy[800]} />
-              </View>
+              <Text style={styles.viewMoreText}>View Details</Text>
             </View>
           </AppCard>
         )}
@@ -309,14 +306,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.gold[900],
   },
-  viewMore: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-  },
   viewMoreText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
     color: colors.navy[800],
   },
 });

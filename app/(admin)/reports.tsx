@@ -6,8 +6,8 @@ import {
   TouchableOpacity,
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
+import { OperationalSubHeader } from '../../components/common/OperationalDashboard';
 import { AppCard } from '../../components/ui/AppCard';
 import { LoadingView } from '../../components/ui/LoadingState';
 import { ErrorView } from '../../components/ui/ErrorState';
@@ -15,6 +15,11 @@ import { adminService } from '../../services/admin/adminService';
 import { AdminReportsData, ReportPeriod } from '../../types/admin';
 import { formatCurrencyInr } from '../../utils/formatters';
 import { colors } from '../../constants/colors';
+import {
+  opCardShadow,
+  opLayout,
+  opTypography,
+} from '../../constants/operationalTheme';
 import { borderRadius, spacing } from '../../constants/theme';
 
 const PERIOD_OPTIONS: { label: string; value: ReportPeriod }[] = [
@@ -105,22 +110,11 @@ export default function AdminReportsScreen() {
       contentContainerStyle={styles.scrollContent}
     >
       {/* Top Bar */}
-      <View style={styles.topHeader}>
-        <TouchableOpacity
-          style={styles.backBtn}
-          onPress={() => router.back()}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-        >
-          <Ionicons name="arrow-back" size={20} color={colors.navy[800]} />
-        </TouchableOpacity>
-        <View style={styles.headerTextCol}>
-          <Text style={styles.headerTitle}>Reports & Analytics</Text>
-          <Text style={styles.headerSubtitle}>
-            Service, technician & sales performance summaries
-          </Text>
-        </View>
-      </View>
+      <OperationalSubHeader
+        title="Reports & Analytics"
+        subtitle="Service, technician & sales performance summaries"
+        onBack={() => router.back()}
+      />
 
       <View style={styles.body}>
         {/* Period Filter */}
@@ -144,41 +138,38 @@ export default function AdminReportsScreen() {
           })}
         </View>
 
-        {/* 1. Operational Statistics */}
+      {/* 1. Key Summary */}
         <Text style={styles.sectionTitle}>
-          Operational Statistics ({reports.periodLabel})
+          Summary ({reports.periodLabel})
         </Text>
         <View style={styles.statsGrid}>
           <View style={styles.statCard}>
             <Text style={styles.statValue}>{operationalStats.slaCompliancePct}%</Text>
-            <Text style={styles.statLabel}>SLA Compliance</Text>
+            <Text style={styles.statLabel}>On-Time Rate</Text>
           </View>
           <View style={styles.statCard}>
             <Text style={styles.statValue}>
               {operationalStats.avgResolutionHours}h
             </Text>
-            <Text style={styles.statLabel}>Avg Resolution</Text>
+            <Text style={styles.statLabel}>Avg Time</Text>
           </View>
           <View style={styles.statCard}>
             <Text style={styles.statValue}>
               {operationalStats.firstVisitFixRatePct}%
             </Text>
-            <Text style={styles.statLabel}>First-Visit Fix</Text>
+            <Text style={styles.statLabel}>Fixed First Visit</Text>
           </View>
           <View style={styles.statCard}>
             <Text style={[styles.statValue, { color: colors.gold[700] }]}>
               {operationalStats.customerSatisfactionAvg.toFixed(1)} ★
             </Text>
-            <Text style={styles.statLabel}>CSAT Score</Text>
+            <Text style={styles.statLabel}>Customer Rating</Text>
           </View>
         </View>
 
         {/* 2. Daily Service Reports */}
         <AppCard variant="elevated" style={styles.card}>
-          <View style={styles.cardHeaderRow}>
-            <Ionicons name="calendar-outline" size={17} color={colors.navy[800]} />
-            <Text style={styles.cardTitle}>Daily Service Reports</Text>
-          </View>
+          <Text style={styles.cardTitleSpaced}>Daily Service Reports</Text>
 
           <View style={styles.tableHeader}>
             <Text style={[styles.tableColLabel, { flex: 1.6 }]}>Period</Text>
@@ -209,10 +200,7 @@ export default function AdminReportsScreen() {
 
         {/* 3. Ticket Resolution Summary */}
         <AppCard variant="elevated" style={styles.card}>
-          <View style={styles.cardHeaderRow}>
-            <Ionicons name="receipt-outline" size={17} color={colors.navy[800]} />
-            <Text style={styles.cardTitle}>Ticket Resolution Summary</Text>
-          </View>
+          <Text style={styles.cardTitleSpaced}>Ticket Status Summary</Text>
 
           {reports.ticketStatusBreakdown.map((item) => (
             <View key={item.status} style={styles.barItem}>
@@ -256,10 +244,7 @@ export default function AdminReportsScreen() {
 
         {/* 4. Technician Performance Summary */}
         <AppCard variant="elevated" style={styles.card}>
-          <View style={styles.cardHeaderRow}>
-            <Ionicons name="construct-outline" size={17} color={colors.navy[800]} />
-            <Text style={styles.cardTitle}>Technician Performance</Text>
-          </View>
+          <Text style={styles.cardTitleSpaced}>Technician Performance</Text>
 
           {reports.technicianPerformance.map((tech, idx) => (
             <TouchableOpacity
@@ -292,10 +277,7 @@ export default function AdminReportsScreen() {
 
         {/* 5. Sales Lead Summary */}
         <AppCard variant="elevated" style={styles.card}>
-          <View style={styles.cardHeaderRow}>
-            <Ionicons name="trending-up-outline" size={17} color={colors.navy[800]} />
-            <Text style={styles.cardTitle}>Sales Lead Summary</Text>
-          </View>
+          <Text style={styles.cardTitleSpaced}>Sales Lead Summary</Text>
 
           <View style={styles.salesTopGrid}>
             <View style={styles.salesMetric}>
@@ -338,114 +320,75 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingBottom: spacing['4xl'],
   },
-  topHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.surface,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border.default,
-  },
-  backBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.surfaceSubtle,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.border.default,
-    marginRight: spacing.sm,
-  },
-  headerTextCol: {
-    flex: 1,
-  },
-  headerTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: colors.navy[800],
-  },
-  headerSubtitle: {
-    fontSize: 11.5,
-    color: colors.text.secondary,
-  },
   body: {
-    padding: spacing.md,
+    padding: opLayout.screenPadding,
   },
   periodBar: {
     flexDirection: 'row',
     backgroundColor: colors.surfaceSubtle,
-    borderRadius: borderRadius.medium,
+    borderRadius: opLayout.inputRadius,
     padding: 4,
     borderWidth: 1,
     borderColor: colors.border.default,
-    marginBottom: spacing.md,
+    marginBottom: opLayout.sectionGap,
   },
   periodBtn: {
     flex: 1,
     paddingVertical: 8,
-    borderRadius: borderRadius.small,
+    borderRadius: 8,
     alignItems: 'center',
   },
   periodBtnActive: {
     backgroundColor: colors.navy[800],
   },
   periodText: {
+    ...opTypography.caption,
     fontSize: 12,
     fontWeight: '600',
-    color: colors.text.secondary,
   },
   periodTextActive: {
     color: colors.white,
-    fontWeight: '700',
   },
   sectionTitle: {
-    fontSize: 15,
-    fontWeight: '700',
+    ...opTypography.sectionTitle,
     color: colors.navy[800],
-    marginBottom: spacing.xs + 2,
+    marginBottom: 10,
   },
   statsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.xs + 2,
-    marginBottom: spacing.md,
+    gap: opLayout.gridGap,
+    marginBottom: opLayout.sectionGap,
   },
   statCard: {
     width: '48%',
     flexGrow: 1,
-    backgroundColor: colors.surface,
-    borderRadius: borderRadius.large,
+    backgroundColor: colors.white,
+    borderRadius: opLayout.cardRadius,
     borderWidth: 1,
     borderColor: colors.border.default,
-    padding: spacing.md,
+    padding: opLayout.cardPadding,
+    ...opCardShadow,
   },
   statValue: {
-    fontSize: 21,
-    fontWeight: '800',
+    ...opTypography.metricValue,
+    fontSize: 20,
     color: colors.navy[800],
   },
   statLabel: {
-    fontSize: 11.5,
-    color: colors.text.secondary,
+    ...opTypography.caption,
     marginTop: 2,
   },
   card: {
-    padding: spacing.md,
-    borderRadius: borderRadius.large,
-    marginBottom: spacing.md,
+    padding: opLayout.cardPadding,
+    borderRadius: opLayout.cardRadius,
+    marginBottom: opLayout.sectionGap,
+    ...opCardShadow,
   },
-  cardHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs + 2,
-    marginBottom: spacing.sm + 2,
-  },
-  cardTitle: {
-    fontSize: 15,
-    fontWeight: '700',
+  cardTitleSpaced: {
+    ...opTypography.sectionTitle,
     color: colors.navy[800],
+    marginBottom: 12,
   },
   tableHeader: {
     flexDirection: 'row',

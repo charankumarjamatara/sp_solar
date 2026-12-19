@@ -9,30 +9,34 @@ import {
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { ScreenWrapper } from '../../../components/common/ScreenWrapper';
 import {
-  AdminFilterChips,
-  AdminSearchBar,
-  FilterChipOption,
-} from '../../../components/admin/AdminControls';
+  FieldSearchBar,
+} from '../../../components/field';
 import { TechnicianJobCard } from '../../../components/technician/TechnicianJobCard';
 import { LoadingView } from '../../../components/ui/LoadingState';
 import { ErrorView } from '../../../components/ui/ErrorState';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { useTechnicianJobs } from '../../../hooks/useTechnician';
-import { TicketPriority } from '../../../types/admin';
-import { TicketStatus } from '../../../types/ticket';
 import { colors } from '../../../constants/colors';
-import { spacing } from '../../../constants/theme';
+import { borderRadius, spacing } from '../../../constants/theme';
+import { fieldLayout, fieldTypography } from '../../../constants/fieldTheme';
 
-type JobStatusFilter = TicketStatus | 'ALL' | 'COMPLETED';
-type PriorityFilter = TicketPriority | 'ALL';
+type JobFilter = 'ALL' | 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED';
+
+interface JobFilterOption {
+  label: string;
+  value: JobFilter;
+  count: number;
+}
 
 export default function TechnicianJobsListScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ status?: string }>();
 
   const { jobs, isLoading, isRefreshing, error, refresh } = useTechnicianJobs();
-  const [statusOverride, setStatusOverride] = useState<JobStatusFilter | null>(null);
-  const [priorityFilter, setPriorityFilter] = useState<PriorityFilter>('ALL');
+  const [statusOverride, setStatusOverride] = useState<{
+    value: JobFilter;
+    paramKey?: string;
+  } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
 
   useFocusEffect(
@@ -41,68 +45,68 @@ export default function TechnicianJobsListScreen() {
     }, [refresh])
   );
 
-  const selectedStatus: JobStatusFilter = useMemo(() => {
-    if (statusOverride !== null) return statusOverride;
+  // Only four filters exist: All, Assigned, In Progress, Completed.
+  // Awaiting-review jobs remain visible under All with their Awaiting Review status badge.
+  const selectedStatus: JobFilter = useMemo(() => {
+    if (statusOverride && statusOverride.paramKey === params.status) {
+      return statusOverride.value;
+    }
+    if (params.status === 'ASSIGNED') return 'ASSIGNED';
+    if (params.status === 'IN_PROGRESS') return 'IN_PROGRESS';
     if (
-      params.status === 'ASSIGNED' ||
-      params.status === 'IN_PROGRESS' ||
-      params.status === 'AWAITING_ADMIN_REVIEW' ||
       params.status === 'COMPLETED' ||
       params.status === 'RESOLVED' ||
       params.status === 'CLOSED'
     ) {
-      return params.status;
+      return 'COMPLETED';
     }
     return 'ALL';
   }, [statusOverride, params.status]);
 
   const counts = useMemo(() => {
-    const map: Record<string, number> = {
-      ALL: jobs.length,
-      ASSIGNED: 0,
-      IN_PROGRESS: 0,
-      AWAITING_ADMIN_REVIEW: 0,
-      COMPLETED: 0,
-    };
+    let assigned = 0;
+    let inProgress = 0;
+    let completed = 0;
+
     jobs.forEach((j) => {
-      if (j.status === 'RESOLVED' || j.status === 'CLOSED') {
-        map.COMPLETED += 1;
-      } else if (map[j.status] !== undefined) {
-        map[j.status] += 1;
+      if (j.status === 'ASSIGNED') {
+        assigned += 1;
+      } else if (j.status === 'IN_PROGRESS') {
+        inProgress += 1;
+      } else if (j.status === 'RESOLVED' || j.status === 'CLOSED') {
+        // Jobs awaiting Admin review are intentionally excluded from Completed.
+        completed += 1;
       }
     });
-    return map;
+
+    return {
+      ALL: jobs.length,
+      ASSIGNED: assigned,
+      IN_PROGRESS: inProgress,
+      COMPLETED: completed,
+    };
   }, [jobs]);
 
-  const statusOptions: FilterChipOption<JobStatusFilter>[] = [
+  const filterOptions: JobFilterOption[] = [
     { label: 'All', value: 'ALL', count: counts.ALL },
     { label: 'Assigned', value: 'ASSIGNED', count: counts.ASSIGNED },
     { label: 'In Progress', value: 'IN_PROGRESS', count: counts.IN_PROGRESS },
-    {
-      label: 'Awaiting Review',
-      value: 'AWAITING_ADMIN_REVIEW',
-      count: counts.AWAITING_ADMIN_REVIEW,
-    },
     { label: 'Completed', value: 'COMPLETED', count: counts.COMPLETED },
-  ];
-
-  const priorityOptions: FilterChipOption<PriorityFilter>[] = [
-    { label: 'All Priorities', value: 'ALL' },
-    { label: 'Urgent', value: 'URGENT' },
-    { label: 'High', value: 'HIGH' },
-    { label: 'Medium', value: 'MEDIUM' },
-    { label: 'Low', value: 'LOW' },
   ];
 
   const filteredJobs = useMemo(() => {
     return jobs.filter((job) => {
-      if (selectedStatus === 'COMPLETED') {
-        if (job.status !== 'RESOLVED' && job.status !== 'CLOSED') return false;
-      } else if (selectedStatus !== 'ALL' && job.status !== selectedStatus) {
+      if (selectedStatus === 'ASSIGNED' && job.status !== 'ASSIGNED') {
         return false;
       }
-
-      if (priorityFilter !== 'ALL' && job.priority !== priorityFilter) {
+      if (selectedStatus === 'IN_PROGRESS' && job.status !== 'IN_PROGRESS') {
+        return false;
+      }
+      if (
+        selectedStatus === 'COMPLETED' &&
+        job.status !== 'RESOLVED' &&
+        job.status !== 'CLOSED'
+      ) {
         return false;
       }
 
@@ -120,7 +124,7 @@ export default function TechnicianJobsListScreen() {
 
       return true;
     });
-  }, [jobs, selectedStatus, priorityFilter, searchQuery]);
+  }, [jobs, selectedStatus, searchQuery]);
 
   if (isLoading && jobs.length === 0) {
     return <LoadingView message="Loading your assigned jobs..." color="navy" />;
@@ -135,44 +139,79 @@ export default function TechnicianJobsListScreen() {
     );
   }
 
+  const hasActiveFilter =
+    selectedStatus !== 'ALL' || searchQuery.trim().length > 0;
+
   const renderHeader = () => (
     <View style={styles.headerBlock}>
-      <Text style={styles.pageTitle}>My Assigned Jobs</Text>
-      <Text style={styles.pageSubtitle}>
-        Service tickets assigned to your technician account.
-      </Text>
+      <View style={styles.introRow}>
+        <Text style={styles.pageTitle}>My Jobs</Text>
+        <Text style={styles.pageSubtitle}>
+          Service jobs assigned to your account.
+        </Text>
+      </View>
 
-      <AdminSearchBar
+      <FieldSearchBar
         value={searchQuery}
         onChangeText={setSearchQuery}
-        placeholder="Search ticket #ID, customer, or address..."
+        placeholder="Search ticket ID, customer, or location..."
       />
 
-      <AdminFilterChips
-        options={statusOptions}
-        selectedValue={selectedStatus}
-        onSelect={(val) => setStatusOverride(val)}
-      />
+      <View style={styles.filterRow}>
+        {filterOptions.map((option) => {
+          const isSelected = option.value === selectedStatus;
+          return (
+            <TouchableOpacity
+              key={option.value}
+              style={[styles.filterChip, isSelected && styles.filterChipActive]}
+              activeOpacity={0.75}
+              onPress={() =>
+                setStatusOverride({ value: option.value, paramKey: params.status })
+              }
+              accessibilityRole="button"
+              accessibilityLabel={`Filter by ${option.label}`}
+            >
+              <Text
+                style={[
+                  styles.filterChipLabel,
+                  isSelected && styles.filterChipLabelActive,
+                ]}
+                numberOfLines={1}
+              >
+                {option.label}
+              </Text>
+              <View
+                style={[
+                  styles.filterChipCount,
+                  isSelected && styles.filterChipCountActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.filterChipCountText,
+                    isSelected && styles.filterChipCountTextActive,
+                  ]}
+                >
+                  {option.count}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
 
-      <AdminFilterChips
-        options={priorityOptions}
-        selectedValue={priorityFilter}
-        onSelect={setPriorityFilter}
-      />
-
-      {(selectedStatus !== 'ALL' ||
-        priorityFilter !== 'ALL' ||
-        searchQuery.trim().length > 0) && (
+      {hasActiveFilter && (
         <View style={styles.filterSummaryRow}>
           <Text style={styles.filterSummaryText}>
-            Showing {filteredJobs.length} of {jobs.length} assigned jobs
+            Showing {filteredJobs.length} of {jobs.length} jobs
           </Text>
           <TouchableOpacity
             onPress={() => {
-              setStatusOverride('ALL');
-              setPriorityFilter('ALL');
+              setStatusOverride({ value: 'ALL', paramKey: params.status });
               setSearchQuery('');
             }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            accessibilityRole="button"
           >
             <Text style={styles.resetText}>Reset</Text>
           </TouchableOpacity>
@@ -180,6 +219,9 @@ export default function TechnicianJobsListScreen() {
       )}
     </View>
   );
+
+  const selectedLabel =
+    filterOptions.find((f) => f.value === selectedStatus)?.label || selectedStatus;
 
   return (
     <ScreenWrapper disableContentPadding style={styles.screen}>
@@ -197,20 +239,25 @@ export default function TechnicianJobsListScreen() {
           <EmptyState
             icon="construct-outline"
             title={
-              jobs.length === 0 ? 'No Assigned Tickets Yet' : 'No Matching Jobs'
+              jobs.length === 0
+                ? 'No Assigned Jobs Yet'
+                : searchQuery.trim()
+                  ? 'No Matching Jobs'
+                  : `No ${selectedLabel} Jobs`
             }
             description={
               jobs.length === 0
-                ? 'You currently have no service tickets assigned to you.'
-                : 'Try clearing your status, priority, or search filters.'
+                ? 'You currently have no service jobs assigned to you.'
+                : searchQuery.trim()
+                  ? `No jobs match "${searchQuery.trim()}" under ${selectedLabel}.`
+                  : `There are currently no jobs with status "${selectedLabel}".`
             }
-            actionTitle={jobs.length === 0 ? undefined : 'Reset Filters'}
+            actionTitle={jobs.length === 0 ? undefined : 'Show All Jobs'}
             onAction={
               jobs.length === 0
                 ? undefined
                 : () => {
-                    setStatusOverride('ALL');
-                    setPriorityFilter('ALL');
+                    setStatusOverride({ value: 'ALL', paramKey: params.status });
                     setSearchQuery('');
                   }
             }
@@ -218,6 +265,7 @@ export default function TechnicianJobsListScreen() {
         }
         contentContainerStyle={styles.listContent}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         refreshing={isRefreshing}
         onRefresh={() => refresh(true)}
       />
@@ -231,31 +279,78 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   listContent: {
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: fieldLayout.screenPadding,
     paddingTop: spacing.sm,
-    paddingBottom: spacing['4xl'],
+    paddingBottom: 36,
     flexGrow: 1,
   },
   headerBlock: {
     marginBottom: spacing.xs,
   },
+  introRow: {
+    marginTop: spacing.xxs,
+    marginBottom: spacing.md,
+  },
   pageTitle: {
-    fontSize: 21,
-    fontWeight: '700',
-    color: colors.navy[800],
-    letterSpacing: -0.3,
+    ...fieldTypography.pageTitle,
   },
   pageSubtitle: {
-    fontSize: 12.5,
-    color: colors.text.secondary,
+    ...fieldTypography.pageSubtitle,
     marginTop: 2,
-    marginBottom: spacing.sm + 2,
+  },
+  filterRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: spacing.xs + 2,
+  },
+  filterChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    borderRadius: borderRadius.pill,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    gap: 5,
+  },
+  filterChipActive: {
+    backgroundColor: colors.navy[800],
+    borderColor: colors.navy[800],
+  },
+  filterChipLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.text.secondary,
+  },
+  filterChipLabelActive: {
+    color: colors.white,
+    fontWeight: '700',
+  },
+  filterChipCount: {
+    backgroundColor: colors.surfaceSubtle,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 9,
+  },
+  filterChipCountActive: {
+    backgroundColor: colors.navy[700],
+  },
+  filterChipCountText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.text.secondary,
+  },
+  filterChipCountTextActive: {
+    color: colors.gold[300],
   },
   filterSummaryRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingBottom: spacing.xs,
+    paddingVertical: 4,
+    paddingHorizontal: 2,
   },
   filterSummaryText: {
     fontSize: 11.5,

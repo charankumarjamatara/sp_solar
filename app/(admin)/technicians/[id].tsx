@@ -5,10 +5,14 @@ import {
   StyleSheet,
   TouchableOpacity,
   Linking,
+  ScrollView,
+  Modal,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import { ScreenWrapper } from '../../../components/common/ScreenWrapper';
+import { OperationalSubHeader } from '../../../components/common/OperationalDashboard';
 import { AppCard } from '../../../components/ui/AppCard';
 import { AppAvatar } from '../../../components/ui/AppAvatar';
 import { AppBadge } from '../../../components/ui/AppBadge';
@@ -49,6 +53,7 @@ export default function AdminTechnicianDetailScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [previewUri, setPreviewUri] = useState<string | null>(null);
 
   const loadData = useCallback(
     async (refresh = false) => {
@@ -131,23 +136,12 @@ export default function AdminTechnicianDetailScreen() {
       contentContainerStyle={styles.scrollContent}
     >
       {/* Top Bar */}
-      <View style={styles.topHeader}>
-        <TouchableOpacity
-          style={styles.backBtn}
-          onPress={() => router.back()}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-        >
-          <Ionicons name="arrow-back" size={20} color={colors.navy[800]} />
-        </TouchableOpacity>
-        <View style={styles.headerTextCol}>
-          <Text style={styles.headerEyebrow}>Technician Profile</Text>
-          <Text style={styles.headerTitle} numberOfLines={1}>
-            {technician.name}
-          </Text>
-        </View>
-        <AdminTokenPill token={availMeta} size="md" />
-      </View>
+      <OperationalSubHeader
+        eyebrow="Technician Profile"
+        title={technician.name}
+        onBack={() => router.back()}
+        rightContent={<AdminTokenPill token={availMeta} size="md" />}
+      />
 
       <View style={styles.body}>
         {/* 1. Profile & Contact Card */}
@@ -219,7 +213,7 @@ export default function AdminTechnicianDetailScreen() {
         {/* 3. Assigned Service Tickets */}
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>
-            Assigned Tickets ({assignedTickets.length})
+            Assigned Jobs ({assignedTickets.length})
           </Text>
         </View>
 
@@ -239,10 +233,10 @@ export default function AdminTechnicianDetailScreen() {
           </AppCard>
         )}
 
-        {/* 4. Daily Work Reports */}
+        {/* 4. Daily Reports */}
         <View style={[styles.sectionHeader, { marginTop: spacing.sm }]}>
           <Text style={styles.sectionTitle}>
-            Daily Work Reports ({workReports.length})
+            Daily Reports ({workReports.length})
           </Text>
         </View>
 
@@ -253,7 +247,7 @@ export default function AdminTechnicianDetailScreen() {
             return (
               <AppCard key={report.id} variant="elevated" style={styles.reportCard}>
                 <View style={styles.reportTopRow}>
-                  <View>
+                  <View style={{ flex: 1 }}>
                     <Text style={styles.reportDate}>{formatDate(report.date)}</Text>
                     <Text style={styles.reportLocation}>
                       {report.ticketNumber ? `#${report.ticketNumber} · ` : ''}
@@ -265,6 +259,57 @@ export default function AdminTechnicianDetailScreen() {
 
                 <Text style={styles.reportSummary}>{report.summary}</Text>
 
+                {report.pendingWork ? (
+                  <View style={styles.reportExtraBox}>
+                    <Text style={styles.reportExtraLabel}>Pending Work</Text>
+                    <Text style={styles.reportExtraText}>{report.pendingWork}</Text>
+                  </View>
+                ) : null}
+
+                {report.problemsEncountered ? (
+                  <View style={styles.reportExtraBox}>
+                    <Text style={styles.reportExtraLabel}>Issues Found</Text>
+                    <Text style={styles.reportExtraText}>
+                      {report.problemsEncountered}
+                    </Text>
+                  </View>
+                ) : null}
+
+                {report.additionalNotes ? (
+                  <View style={styles.reportExtraBox}>
+                    <Text style={styles.reportExtraLabel}>Additional Notes</Text>
+                    <Text style={styles.reportExtraText}>{report.additionalNotes}</Text>
+                  </View>
+                ) : null}
+
+                {report.attachments && report.attachments.length > 0 ? (
+                  <View style={styles.reportPhotosSection}>
+                    <Text style={styles.reportPhotosLabel}>
+                      Attached Photos ({report.attachments.length})
+                    </Text>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.reportPhotosRow}
+                    >
+                      {report.attachments.map((att) => (
+                        <TouchableOpacity
+                          key={att.id}
+                          style={styles.reportPhotoThumbWrap}
+                          onPress={() => setPreviewUri(att.uri)}
+                          activeOpacity={0.85}
+                        >
+                          <Image
+                            source={{ uri: att.uri }}
+                            style={styles.reportPhotoThumb}
+                            contentFit="cover"
+                          />
+                        </TouchableOpacity>
+                      ))}
+                    </ScrollView>
+                  </View>
+                ) : null}
+
                 <View style={styles.reportFooter}>
                   <View style={styles.reportMeta}>
                     <Ionicons
@@ -274,6 +319,9 @@ export default function AdminTechnicianDetailScreen() {
                     />
                     <Text style={styles.reportMetaText}>
                       {report.hoursSpent.toFixed(1)} hrs logged
+                      {typeof report.totalJobsCompleted === 'number'
+                        ? ` · ${report.totalJobsCompleted} job${report.totalJobsCompleted === 1 ? '' : 's'} done`
+                        : ''}
                     </Text>
                   </View>
                   {report.ticketId ? (
@@ -282,7 +330,7 @@ export default function AdminTechnicianDetailScreen() {
                         router.push(`/(admin)/tickets/${report.ticketId}` as any)
                       }
                     >
-                      <Text style={styles.viewTicketLink}>Open Ticket →</Text>
+                      <Text style={styles.viewTicketLink}>View Ticket →</Text>
                     </TouchableOpacity>
                   ) : null}
                 </View>
@@ -291,10 +339,34 @@ export default function AdminTechnicianDetailScreen() {
           })
         ) : (
           <AppCard variant="outlined" style={styles.emptyCard}>
-            <Text style={styles.emptyText}>No daily work reports submitted yet.</Text>
+            <Text style={styles.emptyText}>No daily reports submitted yet.</Text>
           </AppCard>
         )}
       </View>
+
+      <Modal
+        visible={Boolean(previewUri)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPreviewUri(null)}
+      >
+        <View style={styles.photoModalOverlay}>
+          <TouchableOpacity
+            style={styles.photoModalClose}
+            onPress={() => setPreviewUri(null)}
+            accessibilityLabel="Close photo preview"
+          >
+            <Ionicons name="close" size={24} color={colors.white} />
+          </TouchableOpacity>
+          {previewUri ? (
+            <Image
+              source={{ uri: previewUri }}
+              style={styles.photoModalFull}
+              contentFit="contain"
+            />
+          ) : null}
+        </View>
+      </Modal>
     </ScreenWrapper>
   );
 }
@@ -486,5 +558,69 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: colors.navy[800],
+  },
+  reportExtraBox: {
+    backgroundColor: colors.surfaceSubtle,
+    borderRadius: borderRadius.small,
+    padding: spacing.xs + 2,
+    marginBottom: spacing.xs + 2,
+  },
+  reportExtraLabel: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: colors.text.secondary,
+    marginBottom: 2,
+  },
+  reportExtraText: {
+    fontSize: 12,
+    color: colors.text.primary,
+    lineHeight: 17,
+  },
+  reportPhotosSection: {
+    marginBottom: spacing.sm,
+  },
+  reportPhotosLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.navy[800],
+    marginBottom: 6,
+  },
+  reportPhotosRow: {
+    gap: spacing.xs,
+  },
+  reportPhotoThumbWrap: {
+    width: 72,
+    height: 72,
+    borderRadius: borderRadius.small,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: colors.border.default,
+  },
+  reportPhotoThumb: {
+    width: '100%',
+    height: '100%',
+  },
+  photoModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 17, 38, 0.94)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: spacing.md,
+  },
+  photoModalClose: {
+    position: 'absolute',
+    top: 48,
+    right: 20,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 10,
+  },
+  photoModalFull: {
+    width: '100%',
+    height: '75%',
   },
 });

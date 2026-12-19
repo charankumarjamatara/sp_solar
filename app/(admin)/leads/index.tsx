@@ -7,7 +7,6 @@ import {
   TouchableOpacity,
 } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../../components/common/ScreenWrapper';
 import { AppCard } from '../../../components/ui/AppCard';
 import { AppAvatar } from '../../../components/ui/AppAvatar';
@@ -29,6 +28,11 @@ import {
   getLeadStatusMeta,
 } from '../../../utils/formatters';
 import { colors } from '../../../constants/colors';
+import {
+  opCardShadow,
+  opLayout,
+  opTypography,
+} from '../../../constants/operationalTheme';
 import { borderRadius, spacing } from '../../../constants/theme';
 
 type LeadsViewMode = 'LEADS' | 'SALESPERSONS';
@@ -41,14 +45,19 @@ export default function AdminLeadsAndSalesScreen() {
   const [viewMode, setViewMode] = useState<LeadsViewMode>('LEADS');
   const [leads, setLeads] = useState<CustomerLead[]>([]);
   const [salespersons, setSalespersons] = useState<Salesperson[]>([]);
-  const [statusOverride, setStatusOverride] = useState<LeadStatusFilter | null>(null);
+  const [statusOverride, setStatusOverride] = useState<{
+    value: LeadStatusFilter;
+    paramKey?: string;
+  } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState(false);
 
   const selectedStatus: LeadStatusFilter = useMemo(() => {
-    if (statusOverride !== null) return statusOverride;
+    if (statusOverride && statusOverride.paramKey === params.status) {
+      return statusOverride.value;
+    }
     if (
       params.status === 'NEW' ||
       params.status === 'CONTACTED' ||
@@ -202,22 +211,10 @@ export default function AdminLeadsAndSalesScreen() {
 
   const renderHeader = () => (
     <View style={styles.headerBlock}>
-      <View style={styles.titleRow}>
-        <View style={styles.titleCol}>
-          <Text style={styles.pageTitle}>Sales & Leads</Text>
-          <Text style={styles.pageSubtitle}>
-            Track submitted customer leads, conversions & sales team.
-          </Text>
-        </View>
-        <TouchableOpacity
-          style={styles.reportBtn}
-          onPress={() => router.push('/(admin)/reports' as any)}
-          activeOpacity={0.75}
-        >
-          <Ionicons name="bar-chart-outline" size={14} color={colors.navy[800]} />
-          <Text style={styles.reportBtnText}>Reports</Text>
-        </TouchableOpacity>
-      </View>
+      <Text style={styles.pageTitle}>Sales & Leads</Text>
+      <Text style={styles.pageSubtitle}>
+        Track submitted customer leads, conversions & sales team.
+      </Text>
 
       {/* Sales Summary Strip */}
       <View style={styles.summaryStrip}>
@@ -294,7 +291,9 @@ export default function AdminLeadsAndSalesScreen() {
         <AdminFilterChips
           options={leadFilterOptions}
           selectedValue={selectedStatus}
-          onSelect={(val) => setStatusOverride(val)}
+          onSelect={(val) =>
+            setStatusOverride({ value: val, paramKey: params.status })
+          }
         />
       ) : null}
     </View>
@@ -352,14 +351,7 @@ export default function AdminLeadsAndSalesScreen() {
                   <Text style={styles.footerMeta}>
                     {item.activeLeadsCount} Active · {item.convertedLeadsCount} Converted
                   </Text>
-                  <View style={styles.viewMore}>
-                    <Text style={styles.viewMoreText}>Leads & Report</Text>
-                    <Ionicons
-                      name="chevron-forward"
-                      size={14}
-                      color={colors.navy[800]}
-                    />
-                  </View>
+                  <Text style={styles.viewMoreText}>View Details</Text>
                 </View>
               </AppCard>
             );
@@ -412,13 +404,11 @@ export default function AdminLeadsAndSalesScreen() {
 
               <View style={styles.leadMetricsRow}>
                 <View style={styles.leadMetricBadge}>
-                  <Ionicons name="sunny-outline" size={13} color={colors.gold[700]} />
                   <Text style={styles.leadMetricText}>
                     {formatCapacity(item.estimatedCapacityKw)}
                   </Text>
                 </View>
                 <View style={styles.leadMetricBadge}>
-                  <Ionicons name="cash-outline" size={13} color={colors.navy[800]} />
                   <Text style={styles.leadMetricText}>
                     {formatCurrencyInr(item.estimatedValueInr)}
                   </Text>
@@ -429,16 +419,9 @@ export default function AdminLeadsAndSalesScreen() {
                 <Text style={styles.footerMeta} numberOfLines={1}>
                   Rep: {item.salespersonName}
                 </Text>
-                <View style={styles.viewMore}>
-                  <Text style={styles.viewMoreText}>
-                    {formatRelativeTime(item.updatedAt)}
-                  </Text>
-                  <Ionicons
-                    name="chevron-forward"
-                    size={14}
-                    color={colors.navy[800]}
-                  />
-                </View>
+                <Text style={styles.viewMoreText}>
+                  {formatRelativeTime(item.updatedAt)}
+                </Text>
               </View>
             </AppCard>
           );
@@ -451,7 +434,7 @@ export default function AdminLeadsAndSalesScreen() {
             description="No customer leads match your selected status or search filter."
             actionTitle="Reset Filters"
             onAction={() => {
-              setStatusOverride('ALL');
+              setStatusOverride({ value: 'ALL', paramKey: params.status });
               setSearchQuery('');
             }}
           />
@@ -470,111 +453,84 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   listContent: {
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm,
-    paddingBottom: spacing['4xl'],
+    paddingHorizontal: opLayout.screenPadding,
+    paddingTop: 12,
+    paddingBottom: 36,
     flexGrow: 1,
   },
   headerBlock: {
-    marginBottom: spacing.xs,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    marginBottom: spacing.sm,
-    gap: spacing.xs,
-  },
-  titleCol: {
-    flex: 1,
+    marginBottom: 8,
   },
   pageTitle: {
-    fontSize: 21,
-    fontWeight: '700',
+    ...opTypography.pageTitle,
     color: colors.navy[800],
-    letterSpacing: -0.3,
   },
   pageSubtitle: {
-    fontSize: 12.5,
-    color: colors.text.secondary,
+    ...opTypography.pageSubtitle,
     marginTop: 2,
-  },
-  reportBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border.default,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: borderRadius.pill,
-  },
-  reportBtnText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: colors.navy[800],
+    marginBottom: 12,
   },
   summaryStrip: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.surface,
-    borderRadius: borderRadius.large,
+    backgroundColor: colors.white,
+    borderRadius: opLayout.cardRadius,
     borderWidth: 1,
     borderColor: colors.border.default,
-    paddingVertical: 10,
-    marginBottom: spacing.sm,
+    paddingVertical: 11,
+    marginBottom: 10,
+    ...opCardShadow,
   },
   summaryItem: {
     flex: 1,
     alignItems: 'center',
   },
   summaryValue: {
+    ...opTypography.metricValue,
     fontSize: 16,
-    fontWeight: '800',
     color: colors.navy[800],
   },
   summaryLabel: {
-    fontSize: 10.5,
-    color: colors.text.secondary,
+    ...opTypography.caption,
+    fontSize: 11,
     marginTop: 1,
   },
   summaryDivider: {
     width: 1,
-    height: 26,
+    height: 24,
     backgroundColor: colors.border.subtle,
   },
   segmentContainer: {
     flexDirection: 'row',
     backgroundColor: colors.surfaceSubtle,
-    borderRadius: borderRadius.medium,
+    borderRadius: opLayout.inputRadius,
     padding: 4,
-    marginBottom: spacing.sm,
+    marginBottom: 10,
     borderWidth: 1,
     borderColor: colors.border.default,
   },
   segmentBtn: {
     flex: 1,
     paddingVertical: 8,
-    borderRadius: borderRadius.small,
+    borderRadius: 8,
     alignItems: 'center',
   },
   segmentBtnActive: {
     backgroundColor: colors.navy[800],
   },
   segmentText: {
+    ...opTypography.caption,
     fontSize: 12.5,
     fontWeight: '600',
-    color: colors.text.secondary,
   },
   segmentTextActive: {
     color: colors.white,
-    fontWeight: '700',
   },
   card: {
-    marginBottom: spacing.sm + 2,
-    padding: spacing.md,
-    borderRadius: borderRadius.large,
+    marginBottom: 10,
+    padding: opLayout.cardPadding,
+    borderRadius: opLayout.cardRadius,
+    ...opCardShadow,
   },
   leadTopRow: {
     flexDirection: 'row',

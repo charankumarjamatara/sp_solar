@@ -1,4 +1,12 @@
 import { Notification, PaginatedResponse, NotificationType } from '../../types';
+import { authService } from '../auth/authService';
+
+const resolveNotificationCustomerId = (customerId?: string): string => {
+  if (!customerId || customerId === 'cus_demo_001' || customerId === 'cus_current') {
+    return 'cus_1';
+  }
+  return customerId;
+};
 
 let MOCK_NOTIFICATIONS: Notification[] = [
   {
@@ -108,6 +116,15 @@ class NotificationService {
     });
   }
 
+  private async getCurrentScopeCustomerId(): Promise<string | null> {
+    const [role, cached] = await Promise.all([
+      authService.getStoredRole(),
+      authService.getCachedCustomer(),
+    ]);
+    if (role !== 'CUSTOMER' || !cached) return null;
+    return resolveNotificationCustomerId(cached.id);
+  }
+
   /**
    * Fetch customer notifications with simulated network latency
    */
@@ -116,8 +133,12 @@ class NotificationService {
     pageSize: number = 20
   ): Promise<PaginatedResponse<Notification>> {
     await new Promise(resolve => setTimeout(resolve, 300));
+    const customerId = await this.getCurrentScopeCustomerId();
+    const scoped = customerId
+      ? MOCK_NOTIFICATIONS.filter(n => n.customerId === customerId)
+      : [];
     // Sort descending by creation date
-    const sorted = [...MOCK_NOTIFICATIONS].sort(
+    const sorted = [...scoped].sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
 
@@ -135,7 +156,9 @@ class NotificationService {
    */
   async getUnreadCount(): Promise<number> {
     await new Promise(resolve => setTimeout(resolve, 100));
-    return MOCK_NOTIFICATIONS.filter(n => !n.isRead).length;
+    const customerId = await this.getCurrentScopeCustomerId();
+    if (!customerId) return 0;
+    return MOCK_NOTIFICATIONS.filter(n => n.customerId === customerId && !n.isRead).length;
   }
 
   /**
@@ -143,8 +166,12 @@ class NotificationService {
    */
   async markAsRead(notificationId: string): Promise<void> {
     await new Promise(resolve => setTimeout(resolve, 150));
+    const customerId = await this.getCurrentScopeCustomerId();
+    if (!customerId) return;
     MOCK_NOTIFICATIONS = MOCK_NOTIFICATIONS.map(n =>
-      n.id === notificationId ? { ...n, isRead: true } : n
+      n.id === notificationId && n.customerId === customerId
+        ? { ...n, isRead: true }
+        : n
     );
     this.notifyListeners();
   }
@@ -154,7 +181,11 @@ class NotificationService {
    */
   async markAllAsRead(): Promise<void> {
     await new Promise(resolve => setTimeout(resolve, 200));
-    MOCK_NOTIFICATIONS = MOCK_NOTIFICATIONS.map(n => ({ ...n, isRead: true }));
+    const customerId = await this.getCurrentScopeCustomerId();
+    if (!customerId) return;
+    MOCK_NOTIFICATIONS = MOCK_NOTIFICATIONS.map(n =>
+      n.customerId === customerId ? { ...n, isRead: true } : n
+    );
     this.notifyListeners();
   }
 
@@ -162,6 +193,7 @@ class NotificationService {
    * Programmatically add a notification when a ticket activity occurs
    */
   addNotification(params: {
+    customerId?: string;
     type: NotificationType;
     title: string;
     body: string;
@@ -171,7 +203,7 @@ class NotificationService {
   }): Notification {
     const newNotif: Notification = {
       id: `notif_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-      customerId: 'cus_1',
+      customerId: resolveNotificationCustomerId(params.customerId),
       type: params.type,
       title: params.title,
       body: params.body,

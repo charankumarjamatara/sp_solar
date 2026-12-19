@@ -4,9 +4,7 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
-  ScrollView,
   Modal,
-  Alert,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,6 +13,7 @@ import { TicketImage } from '../../types/ticket';
 import { imageService } from '../../services/media/imageService';
 import { colors } from '../../constants/colors';
 import { borderRadius, spacing } from '../../constants/theme';
+import { fieldLayout } from '../../constants/fieldTheme';
 
 export interface RepairPhotoStageSectionProps {
   stage: 'BEFORE_REPAIR' | 'AFTER_REPAIR';
@@ -25,6 +24,14 @@ export interface RepairPhotoStageSectionProps {
   onReplaceStagedPhoto: (photoId: string, replacementUri: string) => void;
   disabled?: boolean;
 }
+
+const formatMediaError = (err: unknown, fallback: string): string => {
+  const message = err instanceof Error ? err.message : fallback;
+  if (message.toLowerCase().includes('permission')) {
+    return `${message}. Please allow photo/camera permissions in your device settings.`;
+  }
+  return message;
+};
 
 export const RepairPhotoStageSection: React.FC<RepairPhotoStageSectionProps> = ({
   stage,
@@ -38,12 +45,14 @@ export const RepairPhotoStageSection: React.FC<RepairPhotoStageSectionProps> = (
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [previewUri, setPreviewUri] = useState<string | null>(null);
+  const [replaceTargetId, setReplaceTargetId] = useState<string | null>(null);
 
   const isBefore = stage === 'BEFORE_REPAIR';
-  const stageTitle = isBefore ? 'BEFORE REPAIR' : 'AFTER REPAIR';
-  const badgeColor = isBefore ? colors.navy[800] : colors.gold[600];
+  const stageTitle = isBefore ? 'Before-Repair Photos' : 'After-Repair Photos';
+  const totalCount = savedImages.length + stagedPhotos.length;
 
   const handleCapturePhoto = async () => {
+    if (isBusy || disabled) return;
     setErrorMsg(null);
     setIsBusy(true);
     try {
@@ -51,7 +60,7 @@ export const RepairPhotoStageSection: React.FC<RepairPhotoStageSectionProps> = (
       if (captured) {
         const validation = imageService.validateImage(captured);
         if (!validation.isValid) {
-          setErrorMsg(validation.error || 'Invalid photo');
+          setErrorMsg(validation.error || 'Selected image is not valid.');
           return;
         }
         onAddPhotos([
@@ -66,13 +75,14 @@ export const RepairPhotoStageSection: React.FC<RepairPhotoStageSectionProps> = (
         ]);
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to capture photo');
+      setErrorMsg(formatMediaError(err, 'Unable to capture photo'));
     } finally {
       setIsBusy(false);
     }
   };
 
   const handlePickGallery = async () => {
+    if (isBusy || disabled) return;
     setErrorMsg(null);
     setIsBusy(true);
     try {
@@ -82,6 +92,8 @@ export const RepairPhotoStageSection: React.FC<RepairPhotoStageSectionProps> = (
       });
       if (picked.length > 0) {
         const valid: StagedRepairPhoto[] = [];
+        let firstValidationError: string | undefined;
+
         picked.forEach((img, idx) => {
           const validation = imageService.validateImage(img);
           if (validation.isValid) {
@@ -93,63 +105,81 @@ export const RepairPhotoStageSection: React.FC<RepairPhotoStageSectionProps> = (
                 ? 'Pre-repair site condition'
                 : 'Post-repair verification',
             });
+          } else if (!firstValidationError) {
+            firstValidationError = validation.error;
           }
         });
+
         if (valid.length > 0) {
           onAddPhotos(valid);
         }
+        if (firstValidationError) {
+          setErrorMsg(firstValidationError);
+        }
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to select image');
+      setErrorMsg(formatMediaError(err, 'Unable to select image from gallery'));
     } finally {
       setIsBusy(false);
     }
   };
 
-  const handleReplace = (photoId: string) => {
-    Alert.alert('Replace Photo', 'Choose replacement source:', [
-      {
-        text: 'Take New Photo',
-        onPress: async () => {
-          try {
-            const captured = await imageService.takePhotoWithCamera();
-            if (captured) onReplaceStagedPhoto(photoId, captured.uri);
-          } catch (err) {
-            setErrorMsg(
-              err instanceof Error ? err.message : 'Unable to capture photo'
-            );
-          }
-        },
-      },
-      {
-        text: 'Choose from Gallery',
-        onPress: async () => {
-          try {
-            const picked = await imageService.pickImagesFromGallery({
-              allowsMultipleSelection: false,
-              maxSelection: 1,
-            });
-            if (picked[0]) onReplaceStagedPhoto(photoId, picked[0].uri);
-          } catch (err) {
-            setErrorMsg(
-              err instanceof Error ? err.message : 'Unable to pick photo'
-            );
-          }
-        },
-      },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
+  const handleReplaceWithCamera = async () => {
+    const targetId = replaceTargetId;
+    setReplaceTargetId(null);
+    if (!targetId || isBusy || disabled) return;
+    setErrorMsg(null);
+    setIsBusy(true);
+    try {
+      const captured = await imageService.takePhotoWithCamera();
+      if (captured) {
+        const validation = imageService.validateImage(captured);
+        if (!validation.isValid) {
+          setErrorMsg(validation.error || 'Selected image is not valid.');
+          return;
+        }
+        onReplaceStagedPhoto(targetId, captured.uri);
+      }
+    } catch (err) {
+      setErrorMsg(formatMediaError(err, 'Unable to capture replacement photo'));
+    } finally {
+      setIsBusy(false);
+    }
   };
 
-  const totalCount = savedImages.length + stagedPhotos.length;
+  const handleReplaceWithGallery = async () => {
+    const targetId = replaceTargetId;
+    setReplaceTargetId(null);
+    if (!targetId || isBusy || disabled) return;
+    setErrorMsg(null);
+    setIsBusy(true);
+    try {
+      const picked = await imageService.pickImagesFromGallery({
+        allowsMultipleSelection: false,
+        maxSelection: 1,
+      });
+      if (picked[0]) {
+        const validation = imageService.validateImage(picked[0]);
+        if (!validation.isValid) {
+          setErrorMsg(validation.error || 'Selected image is not valid.');
+          return;
+        }
+        onReplaceStagedPhoto(targetId, picked[0].uri);
+      }
+    } catch (err) {
+      setErrorMsg(formatMediaError(err, 'Unable to select replacement photo'));
+    } finally {
+      setIsBusy(false);
+    }
+  };
 
   return (
     <View style={styles.container}>
       <View style={styles.headerRow}>
-        <View style={[styles.stageBadge, { backgroundColor: badgeColor }]}>
-          <Text style={styles.stageBadgeText}>{stageTitle}</Text>
-        </View>
-        <Text style={styles.countText}>{totalCount} attached</Text>
+        <Text style={styles.stageTitle}>{stageTitle}</Text>
+        <Text style={styles.countText}>
+          {totalCount} {totalCount === 1 ? 'photo' : 'photos'}
+        </Text>
       </View>
 
       {!disabled ? (
@@ -160,6 +190,7 @@ export const RepairPhotoStageSection: React.FC<RepairPhotoStageSectionProps> = (
             disabled={isBusy}
             activeOpacity={0.75}
             accessibilityRole="button"
+            accessibilityLabel={`Take ${stageTitle} with camera`}
           >
             <Ionicons name="camera-outline" size={16} color={colors.navy[800]} />
             <Text style={styles.captureBtnText}>Camera</Text>
@@ -171,6 +202,7 @@ export const RepairPhotoStageSection: React.FC<RepairPhotoStageSectionProps> = (
             disabled={isBusy}
             activeOpacity={0.75}
             accessibilityRole="button"
+            accessibilityLabel={`Choose ${stageTitle} from gallery`}
           >
             <Ionicons name="images-outline" size={16} color={colors.navy[800]} />
             <Text style={styles.captureBtnText}>Gallery</Text>
@@ -178,21 +210,26 @@ export const RepairPhotoStageSection: React.FC<RepairPhotoStageSectionProps> = (
         </View>
       ) : null}
 
-      {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+      {errorMsg ? (
+        <View style={styles.errorBox} accessibilityRole="alert">
+          <Text style={styles.errorText}>{errorMsg}</Text>
+        </View>
+      ) : null}
 
       {totalCount > 0 ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.photosRow}
-        >
+        <View style={styles.photosGrid}>
           {savedImages.map((img) => (
             <TouchableOpacity
               key={img.id}
               style={styles.photoCard}
               onPress={() => setPreviewUri(img.url)}
               activeOpacity={0.85}
+              accessibilityRole="button"
+              accessibilityLabel={`Preview saved ${stageTitle} image`}
             >
+              <View style={styles.thumbPlaceholder}>
+                <Ionicons name="image-outline" size={22} color={colors.text.muted} />
+              </View>
               <Image
                 source={{ uri: img.url }}
                 style={styles.thumb}
@@ -207,8 +244,11 @@ export const RepairPhotoStageSection: React.FC<RepairPhotoStageSectionProps> = (
           {stagedPhotos.map((photo) => (
             <View key={photo.id} style={styles.photoCard}>
               <TouchableOpacity
+                style={styles.thumbTouch}
                 onPress={() => setPreviewUri(photo.uri)}
                 activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel={`Preview staged ${stageTitle} image`}
               >
                 <Image
                   source={{ uri: photo.uri }}
@@ -221,21 +261,23 @@ export const RepairPhotoStageSection: React.FC<RepairPhotoStageSectionProps> = (
                 <View style={styles.stagedControls}>
                   <TouchableOpacity
                     style={styles.controlCircle}
-                    onPress={() => handleReplace(photo.id)}
+                    onPress={() => setReplaceTargetId(photo.id)}
+                    accessibilityRole="button"
                     accessibilityLabel="Replace photo"
                   >
                     <Ionicons
                       name="refresh-outline"
-                      size={13}
+                      size={12}
                       color={colors.navy[800]}
                     />
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={[styles.controlCircle, styles.removeCircle]}
                     onPress={() => onRemoveStagedPhoto(photo.id)}
+                    accessibilityRole="button"
                     accessibilityLabel="Remove photo"
                   >
-                    <Ionicons name="close" size={13} color={colors.white} />
+                    <Ionicons name="close" size={12} color={colors.white} />
                   </TouchableOpacity>
                 </View>
               ) : null}
@@ -245,15 +287,16 @@ export const RepairPhotoStageSection: React.FC<RepairPhotoStageSectionProps> = (
               </View>
             </View>
           ))}
-        </ScrollView>
+        </View>
       ) : (
         <View style={styles.emptySlot}>
           <Text style={styles.emptySlotText}>
-            No {isBefore ? 'before-repair' : 'after-repair'} photos selected yet.
+            No {isBefore ? 'before-repair' : 'after-repair'} photos added yet.
           </Text>
         </View>
       )}
 
+      {/* Fullscreen Preview Modal */}
       <Modal
         visible={Boolean(previewUri)}
         transparent
@@ -264,6 +307,8 @@ export const RepairPhotoStageSection: React.FC<RepairPhotoStageSectionProps> = (
           <TouchableOpacity
             style={styles.modalClose}
             onPress={() => setPreviewUri(null)}
+            accessibilityRole="button"
+            accessibilityLabel="Close image preview"
           >
             <Ionicons name="close" size={24} color={colors.white} />
           </TouchableOpacity>
@@ -276,13 +321,56 @@ export const RepairPhotoStageSection: React.FC<RepairPhotoStageSectionProps> = (
           ) : null}
         </View>
       </Modal>
+
+      {/* Replace Photo Source Modal (cross-platform iOS, Android, Web) */}
+      <Modal
+        visible={Boolean(replaceTargetId)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setReplaceTargetId(null)}
+      >
+        <View style={styles.replaceOverlay}>
+          <View style={styles.replaceSheet}>
+            <Text style={styles.replaceTitle}>Replace Photo</Text>
+            <Text style={styles.replaceSubtitle}>
+              Choose a new photo source
+            </Text>
+
+            <TouchableOpacity
+              style={styles.replaceOptionBtn}
+              onPress={handleReplaceWithCamera}
+              accessibilityRole="button"
+            >
+              <Ionicons name="camera-outline" size={18} color={colors.navy[800]} />
+              <Text style={styles.replaceOptionText}>Take New Photo</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.replaceOptionBtn}
+              onPress={handleReplaceWithGallery}
+              accessibilityRole="button"
+            >
+              <Ionicons name="images-outline" size={18} color={colors.navy[800]} />
+              <Text style={styles.replaceOptionText}>Choose from Gallery</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.replaceCancelBtn}
+              onPress={() => setReplaceTargetId(null)}
+              accessibilityRole="button"
+            >
+              <Text style={styles.replaceCancelText}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: colors.surfaceSubtle,
+    backgroundColor: colors.background,
     borderRadius: borderRadius.medium,
     borderWidth: 1,
     borderColor: colors.border.default,
@@ -295,19 +383,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: spacing.xs + 2,
   },
-  stageBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 4,
-  },
-  stageBadgeText: {
-    fontSize: 10,
+  stageTitle: {
+    fontSize: 13.5,
     fontWeight: '700',
-    color: colors.white,
-    letterSpacing: 0.5,
+    color: colors.navy[800],
   },
   countText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
     color: colors.text.secondary,
   },
@@ -322,35 +404,60 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
+    height: 40,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.navy[200],
-    borderRadius: borderRadius.small,
-    paddingVertical: 9,
+    borderColor: colors.border.strong,
+    borderRadius: borderRadius.medium,
   },
   captureBtnText: {
-    fontSize: 12.5,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: '600',
     color: colors.navy[800],
   },
-  errorText: {
-    fontSize: 11.5,
-    color: colors.feedback.error,
-    marginBottom: spacing.xs,
+  errorBox: {
+    backgroundColor: colors.feedback.errorBg,
+    borderWidth: 1,
+    borderColor: colors.feedback.errorBorder,
+    borderRadius: borderRadius.small + 2,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6,
+    marginBottom: spacing.xs + 2,
   },
-  photosRow: {
+  errorText: {
+    fontSize: 12,
+    color: '#B42318',
+    fontWeight: '500',
+    lineHeight: 17,
+  },
+  photosGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.xs + 2,
-    paddingVertical: 2,
   },
   photoCard: {
-    width: 92,
-    height: 92,
+    width: 84,
+    height: 84,
     borderRadius: borderRadius.medium,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: colors.border.default,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceSubtle,
     position: 'relative',
+  },
+  thumbPlaceholder: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surfaceSubtle,
+  },
+  thumbTouch: {
+    width: '100%',
+    height: '100%',
   },
   thumb: {
     width: '100%',
@@ -364,9 +471,9 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   controlCircle: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
@@ -381,7 +488,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 4,
     left: 4,
-    backgroundColor: 'rgba(0, 23, 53, 0.78)',
+    backgroundColor: 'rgba(0, 23, 53, 0.82)',
     paddingHorizontal: 6,
     paddingVertical: 1.5,
     borderRadius: 4,
@@ -406,18 +513,18 @@ const styles = StyleSheet.create({
     color: colors.navy[900],
   },
   emptySlot: {
-    paddingVertical: spacing.sm,
+    paddingVertical: spacing.sm + 2,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
     borderStyle: 'dashed',
     borderColor: colors.border.strong,
-    borderRadius: borderRadius.small,
+    borderRadius: borderRadius.small + 2,
     backgroundColor: colors.surface,
   },
   emptySlotText: {
-    fontSize: 11.5,
-    color: colors.text.muted,
+    fontSize: 12,
+    color: colors.text.secondary,
   },
   modalOverlay: {
     flex: 1,
@@ -441,5 +548,60 @@ const styles = StyleSheet.create({
   modalImage: {
     width: '100%',
     height: '75%',
+  },
+  replaceOverlay: {
+    flex: 1,
+    backgroundColor: colors.overlay,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: spacing.xl,
+  },
+  replaceSheet: {
+    width: '100%',
+    maxWidth: 320,
+    backgroundColor: colors.surface,
+    borderRadius: fieldLayout.cardRadius,
+    padding: spacing.lg,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+  },
+  replaceTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: colors.navy[800],
+  },
+  replaceSubtitle: {
+    fontSize: 12.5,
+    color: colors.text.secondary,
+    marginTop: 2,
+    marginBottom: spacing.md,
+  },
+  replaceOptionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    height: 44,
+    paddingHorizontal: spacing.md,
+    borderRadius: borderRadius.medium,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    backgroundColor: colors.surfaceSubtle,
+    marginBottom: spacing.xs + 2,
+  },
+  replaceOptionText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.navy[800],
+  },
+  replaceCancelBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 40,
+    marginTop: spacing.xxs,
+  },
+  replaceCancelText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: colors.text.secondary,
   },
 });

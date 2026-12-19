@@ -15,7 +15,6 @@ import { getTicketCategoryLabel } from '../../utils/formatters';
 import { authService } from '../auth/authService';
 import { operationsStore } from '../shared/operationsStore';
 import { secureStorage } from '../storage/secureStorage';
-import { INITIAL_TECHNICIAN_DAILY_REPORTS } from './mockTechnicianData';
 
 /**
  * Technician Operations Mock Service
@@ -26,9 +25,55 @@ import { INITIAL_TECHNICIAN_DAILY_REPORTS } from './mockTechnicianData';
  * - Enforces workflow transitions: ASSIGNED -> IN_PROGRESS -> AWAITING_ADMIN_REVIEW.
  * - Forbids technicians from assigning/reassigning tickets or permanently resolving tickets.
  */
+const MAX_DAILY_REPORT_PHOTOS = 6;
+
+const getLocalTodayIso = (): string => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+const isValidIsoCalendarDate = (trimmed: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return false;
+  const [yStr, mStr, dStr] = trimmed.split('-');
+  const year = Number(yStr);
+  const month = Number(mStr);
+  const day = Number(dStr);
+  const parsed = new Date(year, month - 1, day);
+  return (
+    parsed.getFullYear() === year &&
+    parsed.getMonth() === month - 1 &&
+    parsed.getDate() === day
+  );
+};
+
 class TechnicianService {
-  private dailyReports: TechnicianDailyReport[] =
-    INITIAL_TECHNICIAN_DAILY_REPORTS.map((r) => ({ ...r }));
+  private notifyCustomerTicketEvent(
+    ticket: AdminTicket,
+    type: 'REPAIR_STARTED' | 'STATUS_UPDATED',
+    title: string,
+    body: string
+  ): void {
+    if (ticket.customerId !== 'cus_1' && !ticket.customerId.startsWith('cus_demo')) {
+      return;
+    }
+    try {
+      const { notificationService } = require('../notifications/notificationService');
+      notificationService.addNotification({
+        customerId: ticket.customerId,
+        type,
+        title,
+        body,
+        ticketId: ticket.id,
+        ticketNumber: ticket.ticketNumber,
+        category: 'TICKET',
+      });
+    } catch {
+      // Ignore if notification service is unavailable
+    }
+  }
 
   private async simulateLatency(ms = 200): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, ms));
@@ -246,6 +291,12 @@ class TechnicianService {
     operationsStore.tickets[idx] = updated;
     operationsStore.recalculateTechnicianLoads();
     operationsStore.recalculateCustomerCounts();
+    this.notifyCustomerTicketEvent(
+      updated,
+      'REPAIR_STARTED',
+      'Repair Started',
+      `${technician.name} arrived on site and started working on ticket #${updated.ticketNumber}.`
+    );
     return { ...updated };
   }
 
@@ -357,6 +408,12 @@ class TechnicianService {
     operationsStore.tickets[idx] = updated;
     operationsStore.recalculateTechnicianLoads();
     operationsStore.recalculateCustomerCounts();
+    this.notifyCustomerTicketEvent(
+      updated,
+      'STATUS_UPDATED',
+      'Repair Submitted for Review',
+      `${technician.name} finished the repair on ticket #${updated.ticketNumber} and submitted it for Admin approval.`
+    );
     return { ...updated };
   }
 
@@ -364,8 +421,14 @@ class TechnicianService {
     await this.simulateLatency();
     const technician = await this.requireAuthenticatedTechnician();
 
-    return this.dailyReports
+    return operationsStore.technicianDailyReports
       .filter((r) => r.technicianId === technician.id)
+      .map((r) => ({
+        ...r,
+        ticketIds: [...r.ticketIds],
+        ticketNumbers: [...r.ticketNumbers],
+        attachments: r.attachments ? [...r.attachments] : [],
+      }))
       .sort(
         (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()
       );
@@ -375,14 +438,21 @@ class TechnicianService {
     await this.simulateLatency(150);
     const technician = await this.requireAuthenticatedTechnician();
 
-    const report = this.dailyReports.find((r) => r.id === reportId);
+    const report = operationsStore.technicianDailyReports.find(
+      (r) => r.id === reportId
+    );
     if (!report) {
       throw new ApiError('Daily work report not found.', 404);
     }
     if (report.technicianId !== technician.id) {
       throw new ApiError('Access denied: You can only view your own daily reports.', 403);
     }
-    return { ...report };
+    return {
+      ...report,
+      ticketIds: [...report.ticketIds],
+      ticketNumbers: [...report.ticketNumbers],
+      attachments: report.attachments ? [...report.attachments] : [],
+    };
   }
 
   async submitDailyReport(
@@ -391,47 +461,104 @@ class TechnicianService {
     await this.simulateLatency(240);
     const technician = await this.requireAuthenticatedTechnician();
 
-    if (!payload.workCompleted.trim()) {
+    const trimmedWork = payload.workCompleted.trim();
+    if (!trimmedWork) {
       throw new ApiError('Work completed summary is required.', 400);
     }
 
+    const reportDate = (payload.date || getLocalTodayIso()).trim();
+    if (!isValidIsoCalendarDate(reportDate)) {
+      throw new ApiError('Enter a valid report date in YYYY-MM-DD format.', 400);
+    }
+    if (reportDate > getLocalTodayIso()) {
+      throw new ApiError('Report date cannot be in the future.', 400);
+    }
+
+    if (
+      payload.hoursSpent !== undefined &&
+      (!Number.isFinite(payload.hoursSpent) || payload.hoursSpent < 0 || payload.hoursSpent > 24)
+    ) {
+      throw new ApiError('Hours worked must be between 0 and 24.', 400);
+    }
+
+    const attachments = payload.attachments
+      ? payload.attachments.map((att) => ({ ...att }))
+      : [];
+    if (attachments.length > MAX_DAILY_REPORT_PHOTOS) {
+      throw new ApiError(
+        `You can attach up to ${MAX_DAILY_REPORT_PHOTOS} photos per daily report.`,
+        400
+      );
+    }
+
+    const ticketIds = [...(payload.ticketIds || [])];
+    const resolvedTickets: AdminTicket[] = [];
+    for (const tid of ticketIds) {
+      const found = operationsStore.tickets.find((t) => t.id === tid);
+      resolvedTickets.push(this.assertTicketOwnership(found, technician.id));
+    }
+
+    const resolvedTicketNumbers =
+      payload.ticketNumbers && payload.ticketNumbers.length === resolvedTickets.length
+        ? [...payload.ticketNumbers]
+        : resolvedTickets.map((t) => t.ticketNumber);
+
     const now = new Date().toISOString();
+    const reportId = `tdr_${Date.now()}`;
     const newReport: TechnicianDailyReport = {
-      id: `tdr_${Date.now()}`,
+      id: reportId,
       technicianId: technician.id,
       technicianName: technician.name,
-      date: payload.date || now.slice(0, 10),
-      ticketIds: payload.ticketIds,
-      ticketNumbers: payload.ticketNumbers,
-      workCompleted: payload.workCompleted.trim(),
+      date: reportDate,
+      ticketIds,
+      ticketNumbers: resolvedTicketNumbers,
+      workCompleted: trimmedWork,
       pendingWork: payload.pendingWork?.trim() || undefined,
       problemsEncountered: payload.problemsEncountered?.trim() || undefined,
       additionalNotes: payload.additionalNotes?.trim() || undefined,
       totalJobsCompleted: Math.max(0, payload.totalJobsCompleted),
       hoursSpent: payload.hoursSpent,
       status: payload.status || 'COMPLETED',
+      attachments,
       submittedAt: now,
     };
 
-    this.dailyReports = [newReport, ...this.dailyReports];
+    operationsStore.technicianDailyReports = [
+      newReport,
+      ...operationsStore.technicianDailyReports,
+    ];
 
-    // Mirror into shared Admin workReports view for session consistency
+    const primaryTicket = resolvedTickets[0];
+
+    // Mirror full report (including attachments & field notes) into shared Admin workReports
     operationsStore.workReports = [
       {
-        id: `dwr_${Date.now()}`,
+        id: reportId,
         technicianId: technician.id,
-        date: now,
-        ticketId: payload.ticketIds[0],
-        ticketNumber: payload.ticketNumbers.join(', ') || undefined,
-        location: technician.serviceZone,
+        technicianName: technician.name,
+        date: newReport.date,
+        ticketId: ticketIds[0],
+        ticketNumber: resolvedTicketNumbers.join(', ') || undefined,
+        customerName: primaryTicket?.customerName,
+        location: primaryTicket?.customerCity || technician.serviceZone,
         summary: newReport.workCompleted,
+        pendingWork: newReport.pendingWork,
+        problemsEncountered: newReport.problemsEncountered,
+        additionalNotes: newReport.additionalNotes,
+        totalJobsCompleted: newReport.totalJobsCompleted,
         hoursSpent: payload.hoursSpent ?? 4.0,
         status: newReport.status,
+        attachments,
       },
       ...operationsStore.workReports,
     ];
 
-    return { ...newReport };
+    return {
+      ...newReport,
+      ticketIds: [...newReport.ticketIds],
+      ticketNumbers: [...newReport.ticketNumbers],
+      attachments: [...attachments],
+    };
   }
 
   async updateAvailability(

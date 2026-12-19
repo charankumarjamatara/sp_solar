@@ -10,6 +10,7 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../../components/common/ScreenWrapper';
+import { OperationalSubHeader } from '../../../components/common/OperationalDashboard';
 import { AppCard } from '../../../components/ui/AppCard';
 import { AppButton } from '../../../components/ui/AppButton';
 import { LoadingView } from '../../../components/ui/LoadingState';
@@ -20,6 +21,7 @@ import { CustomerLead, LeadStatus } from '../../../types/admin';
 import {
   formatCapacity,
   formatCurrencyInr,
+  formatDate,
   formatDateTime,
   formatRelativeTime,
   getLeadStatusMeta,
@@ -46,11 +48,13 @@ export default function AdminLeadDetailScreen() {
   const [lead, setLead] = useState<CustomerLead | null>(null);
   const [selectedStatus, setSelectedStatus] = useState<LeadStatus>('NEW');
   const [statusNote, setStatusNote] = useState('');
+  const [feedbackDraft, setFeedbackDraft] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const loadLead = useCallback(
     async (refresh = false) => {
@@ -97,6 +101,7 @@ export default function AdminLeadDetailScreen() {
 
   const handleUpdateStatus = async () => {
     if (!lead || isUpdating) return;
+    setActionError(null);
     setIsUpdating(true);
     try {
       const updated = await adminService.updateLeadStatus(
@@ -107,7 +112,32 @@ export default function AdminLeadDetailScreen() {
       setLead(updated);
       setStatusNote('');
       setBannerMsg(
-        `Lead status updated to ${getLeadStatusMeta(selectedStatus).label} (in-memory session)`
+        `Lead status updated to ${getLeadStatusMeta(selectedStatus).label} (this session)`
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to update lead status'
+      );
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
+  const handleSendFeedback = async () => {
+    if (!lead || isUpdating || !feedbackDraft.trim()) return;
+    setActionError(null);
+    setIsUpdating(true);
+    try {
+      const updated = await adminService.addLeadFeedback(
+        lead.id,
+        feedbackDraft
+      );
+      setLead(updated);
+      setFeedbackDraft('');
+      setBannerMsg('Feedback sent to salesperson.');
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to send feedback'
       );
     } finally {
       setIsUpdating(false);
@@ -146,21 +176,12 @@ export default function AdminLeadDetailScreen() {
       contentContainerStyle={styles.scrollContent}
     >
       {/* Top Bar */}
-      <View style={styles.topHeader}>
-        <TouchableOpacity
-          style={styles.backBtn}
-          onPress={() => router.back()}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-        >
-          <Ionicons name="arrow-back" size={20} color={colors.navy[800]} />
-        </TouchableOpacity>
-        <View style={styles.headerTextCol}>
-          <Text style={styles.headerEyebrow}>Customer Lead</Text>
-          <Text style={styles.headerTitle}>{lead.leadNumber}</Text>
-        </View>
-        <AdminTokenPill token={statusMeta} size="md" />
-      </View>
+      <OperationalSubHeader
+        eyebrow="Customer Lead"
+        title={lead.leadNumber}
+        onBack={() => router.back()}
+        rightContent={<AdminTokenPill token={statusMeta} size="md" />}
+      />
 
       <View style={styles.body}>
         {bannerMsg ? (
@@ -168,6 +189,16 @@ export default function AdminLeadDetailScreen() {
             <Ionicons name="checkmark-circle" size={16} color={colors.feedback.success} />
             <Text style={styles.bannerText}>{bannerMsg}</Text>
             <TouchableOpacity onPress={() => setBannerMsg(null)}>
+              <Ionicons name="close" size={16} color={colors.text.secondary} />
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
+        {actionError ? (
+          <View style={styles.errorBanner}>
+            <Ionicons name="alert-circle" size={16} color={colors.feedback.error} />
+            <Text style={styles.errorBannerText}>{actionError}</Text>
+            <TouchableOpacity onPress={() => setActionError(null)}>
               <Ionicons name="close" size={16} color={colors.text.secondary} />
             </TouchableOpacity>
           </View>
@@ -221,8 +252,35 @@ export default function AdminLeadDetailScreen() {
           </View>
 
           <View style={styles.notesBox}>
-            <Text style={styles.notesLabel}>Lead Notes ({lead.source.replace(/_/g, ' ')})</Text>
+            <Text style={styles.notesLabel}>
+              {lead.inquiryType ? `${lead.inquiryType} · ` : ''}
+              {lead.source.replace(/_/g, ' ')}
+            </Text>
             <Text style={styles.notesBody}>{lead.notes}</Text>
+            {lead.additionalRemarks ? (
+              <Text style={styles.remarksText}>
+                Remarks: {lead.additionalRemarks}
+              </Text>
+            ) : null}
+          </View>
+
+          <View style={styles.followUpStrip}>
+            <View style={styles.followUpCol}>
+              <Text style={styles.metricKey}>Next Follow-Up</Text>
+              <Text style={styles.followUpVal}>
+                {lead.nextFollowUpDate
+                  ? formatDate(lead.nextFollowUpDate)
+                  : 'Not scheduled'}
+              </Text>
+            </View>
+            <View style={styles.followUpCol}>
+              <Text style={styles.metricKey}>Last Follow-Up</Text>
+              <Text style={styles.followUpVal}>
+                {lead.lastFollowUpAt
+                  ? formatRelativeTime(lead.lastFollowUpAt)
+                  : 'None yet'}
+              </Text>
+            </View>
           </View>
 
           <TouchableOpacity
@@ -237,6 +295,57 @@ export default function AdminLeadDetailScreen() {
             </Text>
             <Ionicons name="chevron-forward" size={15} color={colors.navy[800]} />
           </TouchableOpacity>
+        </AppCard>
+
+        {/* 2. Admin Feedback & Salesperson Replies */}
+        <AppCard variant="elevated" style={styles.card}>
+          <Text style={styles.cardTitle}>
+            Admin Feedback &amp; Replies ({(lead.adminFeedback || []).length})
+          </Text>
+
+          <TextInput
+            style={styles.noteInput}
+            placeholder="Send guidance or feedback to salesperson..."
+            placeholderTextColor={colors.text.muted}
+            value={feedbackDraft}
+            onChangeText={setFeedbackDraft}
+          />
+          <AppButton
+            title="Send Feedback"
+            variant="secondary"
+            size="md"
+            onPress={handleSendFeedback}
+            isLoading={isUpdating}
+            disabled={isUpdating || !feedbackDraft.trim()}
+            fullWidth
+            style={{ marginBottom: spacing.sm }}
+          />
+
+          {lead.adminFeedback && lead.adminFeedback.length > 0 ? (
+            lead.adminFeedback.map((fb) => (
+              <View key={fb.id} style={styles.fbItem}>
+                <View style={styles.fbTop}>
+                  <Text style={styles.fbAuthor}>{fb.adminName}</Text>
+                  <Text style={styles.fbMeta}>
+                    {formatDate(fb.createdAt)} · {fb.isRead ? 'Read' : 'Unread'}
+                  </Text>
+                </View>
+                <Text style={styles.fbMsg}>{fb.message}</Text>
+                {fb.salespersonReply ? (
+                  <View style={styles.fbReplyBox}>
+                    <Text style={styles.fbReplyLabel}>
+                      Salesperson Reply ({formatRelativeTime(fb.repliedAt)}):
+                    </Text>
+                    <Text style={styles.fbReplyText}>{fb.salespersonReply}</Text>
+                  </View>
+                ) : null}
+              </View>
+            ))
+          ) : (
+            <Text style={styles.emptyFbText}>
+              No feedback sent for this lead yet.
+            </Text>
+          )}
         </AppCard>
 
         {/* 2. Update Lead Status */}
@@ -372,6 +481,23 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: '#027A48',
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    backgroundColor: colors.feedback.errorBg,
+    borderWidth: 1,
+    borderColor: colors.feedback.errorBorder,
+    borderRadius: borderRadius.medium,
+    padding: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  errorBannerText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#B42318',
   },
   card: {
     padding: spacing.md,
@@ -537,5 +663,79 @@ const styles = StyleSheet.create({
   actMeta: {
     fontSize: 10.5,
     color: colors.text.muted,
+  },
+  remarksText: {
+    fontSize: 12,
+    color: colors.text.secondary,
+    fontStyle: 'italic',
+    marginTop: 6,
+  },
+  followUpStrip: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    paddingVertical: spacing.xs + 2,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border.subtle,
+    marginBottom: spacing.xs,
+  },
+  followUpCol: {
+    flex: 1,
+  },
+  followUpVal: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: colors.navy[800],
+    marginTop: 2,
+  },
+  fbItem: {
+    backgroundColor: colors.surfaceSubtle,
+    borderRadius: borderRadius.medium,
+    padding: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.border.subtle,
+    marginTop: spacing.xs,
+  },
+  fbTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  fbAuthor: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.navy[800],
+  },
+  fbMeta: {
+    fontSize: 11,
+    color: colors.text.muted,
+  },
+  fbMsg: {
+    fontSize: 12.5,
+    color: colors.text.primary,
+    lineHeight: 18,
+  },
+  fbReplyBox: {
+    marginTop: spacing.xs,
+    padding: spacing.xs + 2,
+    backgroundColor: colors.surface,
+    borderRadius: borderRadius.small,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.gold[500],
+  },
+  fbReplyLabel: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: colors.gold[700],
+    marginBottom: 2,
+  },
+  fbReplyText: {
+    fontSize: 12,
+    color: colors.text.primary,
+    lineHeight: 17,
+  },
+  emptyFbText: {
+    fontSize: 12.5,
+    color: colors.text.muted,
+    marginTop: 4,
   },
 });

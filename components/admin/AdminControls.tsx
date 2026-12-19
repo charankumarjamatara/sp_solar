@@ -9,7 +9,11 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../../constants/colors';
-import { borderRadius, shadows, spacing } from '../../constants/theme';
+import {
+  opCardShadow,
+  opLayout,
+  opTypography,
+} from '../../constants/operationalTheme';
 
 export interface AdminSearchBarProps {
   value: string;
@@ -26,7 +30,7 @@ export const AdminSearchBar: React.FC<AdminSearchBarProps> = ({
     <View style={styles.searchContainer}>
       <Ionicons
         name="search-outline"
-        size={18}
+        size={17}
         color={colors.text.secondary}
         style={styles.searchIcon}
       />
@@ -48,7 +52,7 @@ export const AdminSearchBar: React.FC<AdminSearchBarProps> = ({
           accessibilityLabel="Clear search"
           style={styles.clearBtn}
         >
-          <Ionicons name="close-circle" size={18} color={colors.text.secondary} />
+          <Ionicons name="close-circle" size={17} color={colors.text.secondary} />
         </TouchableOpacity>
       ) : null}
     </View>
@@ -116,43 +120,42 @@ const styles = StyleSheet.create({
   searchContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.surface,
-    borderRadius: borderRadius.medium,
-    paddingHorizontal: spacing.sm + 2,
-    height: 44,
+    backgroundColor: colors.white,
+    borderRadius: opLayout.inputRadius,
+    paddingHorizontal: 12,
+    height: opLayout.buttonHeight,
     borderWidth: 1,
     borderColor: colors.border.default,
-    marginBottom: spacing.sm,
-    ...shadows.sm,
+    marginBottom: 10,
+    ...opCardShadow,
   },
   searchIcon: {
-    marginRight: spacing.xs,
+    marginRight: 8,
   },
   searchInput: {
     flex: 1,
     height: '100%',
-    fontSize: 13.5,
-    color: colors.text.primary,
+    ...opTypography.body,
     paddingVertical: 0,
   },
   clearBtn: {
     padding: 4,
   },
   chipsScroll: {
-    marginHorizontal: -spacing.md,
-    marginBottom: spacing.sm,
+    marginHorizontal: -opLayout.screenPadding,
+    marginBottom: 8,
   },
   chipsRow: {
-    paddingHorizontal: spacing.md,
-    gap: spacing.xs,
+    paddingHorizontal: opLayout.screenPadding,
+    gap: 8,
   },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.surface,
+    backgroundColor: colors.white,
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: borderRadius.pill,
+    borderRadius: opLayout.pillRadius,
     borderWidth: 1,
     borderColor: colors.border.default,
     gap: 6,
@@ -162,13 +165,13 @@ const styles = StyleSheet.create({
     borderColor: colors.navy[800],
   },
   chipLabel: {
+    ...opTypography.caption,
     fontSize: 12,
     fontWeight: '600',
     color: colors.text.secondary,
   },
   chipLabelActive: {
     color: colors.white,
-    fontWeight: '700',
   },
   chipCount: {
     backgroundColor: colors.surfaceSubtle,
@@ -180,8 +183,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.navy[700],
   },
   chipCountText: {
-    fontSize: 10,
-    fontWeight: '700',
+    fontFamily: opTypography.caption.fontFamily,
+    fontSize: 10.5,
+    fontWeight: '600',
     color: colors.text.secondary,
   },
   chipCountTextActive: {

@@ -6,6 +6,7 @@ import {
   DailyWorkReport,
   Salesperson,
 } from '../../types/admin';
+import { TechnicianDailyReport } from '../../types/technician';
 import {
   INITIAL_ADMIN_CUSTOMERS,
   INITIAL_ADMIN_TECHNICIANS,
@@ -14,12 +15,14 @@ import {
   INITIAL_DAILY_WORK_REPORTS,
   INITIAL_SALESPERSONS,
 } from '../admin/mockAdminData';
+import { INITIAL_TECHNICIAN_DAILY_REPORTS } from '../technician/mockTechnicianData';
 
 /**
  * Shared In-Memory Operations Store
  *
- * Keeps Admin and Technician views synchronized over a single ticket, technician,
- * customer, and report data model during the Phase 1–4 frontend demonstration phase.
+ * Keeps Customer, Admin, Technician, and Salesperson views synchronized over a
+ * single ticket, technician, customer, report, and lead data model during the
+ * Phase 1–4 frontend demonstration phase.
  * Mutations remain strictly in-memory for the active session.
  */
 class OperationsStore {
@@ -29,11 +32,22 @@ class OperationsStore {
     updates: t.updates ? [...t.updates] : [],
   }));
   technicians: AdminTechnician[] = INITIAL_ADMIN_TECHNICIANS.map((t) => ({ ...t }));
-  workReports: DailyWorkReport[] = INITIAL_DAILY_WORK_REPORTS.map((r) => ({ ...r }));
+  workReports: DailyWorkReport[] = INITIAL_DAILY_WORK_REPORTS.map((r) => ({
+    ...r,
+    attachments: r.attachments ? [...r.attachments] : [],
+  }));
+  technicianDailyReports: TechnicianDailyReport[] =
+    INITIAL_TECHNICIAN_DAILY_REPORTS.map((r) => ({
+      ...r,
+      ticketIds: [...r.ticketIds],
+      ticketNumbers: [...r.ticketNumbers],
+      attachments: r.attachments ? [...r.attachments] : [],
+    }));
   customers: AdminCustomer[] = INITIAL_ADMIN_CUSTOMERS.map((c) => ({ ...c }));
   leads: CustomerLead[] = INITIAL_CUSTOMER_LEADS.map((l) => ({
     ...l,
     activities: [...l.activities],
+    adminFeedback: l.adminFeedback ? [...l.adminFeedback] : [],
   }));
   salespersons: Salesperson[] = INITIAL_SALESPERSONS.map((s) => ({ ...s }));
 

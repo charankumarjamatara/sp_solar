@@ -2,13 +2,8 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { AppCard } from '../ui/AppCard';
-import { AdminTokenPill } from '../admin/AdminTokenPill';
 import { CustomerLead } from '../../types/admin';
-import {
-  formatCapacity,
-  formatDate,
-  getLeadStatusMeta,
-} from '../../utils/formatters';
+import { formatDate, getLeadStatusMeta } from '../../utils/formatters';
 import { colors } from '../../constants/colors';
 import { borderRadius, shadows, spacing } from '../../constants/theme';
 
@@ -17,81 +12,75 @@ export interface SalespersonLeadCardProps {
   onPress: () => void;
 }
 
+const CLOSED_OR_CONVERTED_STATUSES = ['CONVERTED', 'LOST', 'REJECTED'];
+
+/**
+ * Minimal, readable Salesperson Lead Card aligned with TechnicianJobCard and
+ * the SP Solar Customer portal: Lead ID, single status pill, customer name,
+ * phone number, location, and next follow-up date when applicable.
+ */
 export const SalespersonLeadCard: React.FC<SalespersonLeadCardProps> = ({
   lead,
   onPress,
 }) => {
   const statusMeta = getLeadStatusMeta(lead.status);
-  const unreadCount =
-    lead.adminFeedback?.filter((f) => !f.isRead).length || 0;
+  const location = [lead.address, lead.city].filter(Boolean).join(', ');
+  const showNextFollowUp = Boolean(
+    lead.nextFollowUpDate && !CLOSED_OR_CONVERTED_STATUSES.includes(lead.status)
+  );
 
   return (
     <AppCard onPress={onPress} style={styles.card} variant="elevated">
-      {/* Top Row: Lead ID + Unread Admin Feedback Badge + Status */}
+      {/* 1. Lead ID & Single Status Label */}
       <View style={styles.topRow}>
-        <View style={styles.leftBadges}>
+        <View style={styles.leadIdRow}>
+          <Text style={styles.idPrefix}>#</Text>
           <Text style={styles.leadNumber}>{lead.leadNumber}</Text>
-          {unreadCount > 0 ? (
-            <View style={styles.feedbackAlertPill}>
-              <Ionicons name="chatbubble-ellipses" size={10} color={colors.navy[900]} />
-              <Text style={styles.feedbackAlertText}>
-                {unreadCount} Admin Note
-              </Text>
-            </View>
-          ) : null}
         </View>
-        <AdminTokenPill token={statusMeta} size="sm" />
+
+        <View
+          style={[
+            styles.statusPill,
+            {
+              backgroundColor: statusMeta.bg,
+              borderColor: statusMeta.border,
+            },
+          ]}
+        >
+          <Text style={[styles.statusText, { color: statusMeta.text }]}>
+            {statusMeta.label}
+          </Text>
+        </View>
       </View>
 
-      {/* Customer Name & Requirement */}
-      <Text style={styles.customerName} numberOfLines={1}>
+      {/* 2. Customer Name */}
+      <Text style={styles.customerName} numberOfLines={2}>
         {lead.customerName}
       </Text>
-      <Text style={styles.inquiryType} numberOfLines={1}>
-        {lead.inquiryType || lead.propertyType} · {formatCapacity(lead.estimatedCapacityKw)}
-      </Text>
 
-      {/* Contact & Location */}
-      <View style={styles.metaList}>
-        <View style={styles.metaRow}>
-          <Ionicons
-            name="call-outline"
-            size={13}
-            color={colors.text.secondary}
-            style={styles.metaIcon}
-          />
-          <Text style={styles.metaText}>{lead.phoneNumber}</Text>
-        </View>
-        <View style={styles.metaRow}>
-          <Ionicons
-            name="location-outline"
-            size={13}
-            color={colors.text.secondary}
-            style={styles.metaIcon}
-          />
-          <Text style={styles.metaText} numberOfLines={1}>
-            {lead.address}, {lead.city}
-          </Text>
-        </View>
-      </View>
+      {/* 3. Phone Number & Location (if available) */}
+      {lead.phoneNumber ? (
+        <Text style={styles.phoneText} numberOfLines={1}>
+          {lead.phoneNumber}
+        </Text>
+      ) : null}
 
-      {/* Footer: Submitted Date & Last Follow-up */}
+      {location ? (
+        <Text style={styles.locationText} numberOfLines={2}>
+          {location}
+        </Text>
+      ) : null}
+
+      {/* 4. Footer: Next Follow-Up (when applicable) & Navigation Cue */}
       <View style={styles.footerRow}>
-        <View style={styles.datesCol}>
-          <Text style={styles.dateText}>
-            Submitted {formatDate(lead.createdAt)}
-          </Text>
-          <Text style={styles.followUpText}>
-            {lead.lastFollowUpAt
-              ? `Last follow-up ${formatDate(lead.lastFollowUpAt)}`
-              : lead.nextFollowUpDate
-                ? `Next follow-up ${formatDate(lead.nextFollowUpDate)}`
-                : 'No follow-up logged yet'}
-          </Text>
-        </View>
+        <Text style={styles.followUpText} numberOfLines={1}>
+          {showNextFollowUp
+            ? `Next follow-up: ${formatDate(lead.nextFollowUpDate!)}`
+            : ''}
+        </Text>
 
-        <View style={styles.actionRow}>
-          <Text style={styles.actionText}>Details</Text>
+        <View style={styles.viewDetailsRow}>
+          <Text style={styles.actionText}>View Details</Text>
           <Ionicons name="chevron-forward" size={14} color={colors.navy[800]} />
         </View>
       </View>
@@ -114,60 +103,54 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: spacing.xs,
+    gap: 8,
   },
-  leftBadges: {
+  leadIdRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs,
+  },
+  idPrefix: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.gold[700],
   },
   leadNumber: {
     fontSize: 13,
     fontWeight: '700',
     color: colors.navy[800],
+    marginLeft: 1,
+    letterSpacing: 0.2,
   },
-  feedbackAlertPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: colors.gold[200],
-    borderWidth: 1,
-    borderColor: colors.gold[400],
-    paddingHorizontal: 7,
-    paddingVertical: 2,
+  statusPill: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
     borderRadius: borderRadius.pill,
+    borderWidth: 1,
   },
-  feedbackAlertText: {
-    fontSize: 10,
+  statusText: {
+    fontSize: 11,
     fontWeight: '700',
-    color: colors.navy[900],
   },
   customerName: {
-    fontSize: 15.5,
+    fontSize: 15,
+    lineHeight: 21,
     fontWeight: '700',
     color: colors.text.primary,
+    marginBottom: 4,
   },
-  inquiryType: {
+  phoneText: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '500',
+    color: colors.text.primary,
+    marginBottom: 2,
+  },
+  locationText: {
     fontSize: 12.5,
-    fontWeight: '600',
-    color: colors.gold[700],
-    marginTop: 2,
-    marginBottom: spacing.xs + 2,
-  },
-  metaList: {
-    gap: 3,
-    marginBottom: spacing.xs + 2,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  metaIcon: {
-    marginRight: 5,
-  },
-  metaText: {
-    fontSize: 12,
+    lineHeight: 18,
+    fontWeight: '400',
     color: colors.text.secondary,
-    flex: 1,
+    marginBottom: spacing.sm,
   },
   footerRow: {
     flexDirection: 'row',
@@ -176,23 +159,15 @@ const styles = StyleSheet.create({
     paddingTop: spacing.xs + 2,
     borderTopWidth: 1,
     borderTopColor: colors.border.subtle,
-  },
-  datesCol: {
-    flex: 1,
-    marginRight: spacing.xs,
-  },
-  dateText: {
-    fontSize: 11,
-    color: colors.text.muted,
-    fontWeight: '500',
+    gap: 8,
   },
   followUpText: {
-    fontSize: 11,
+    flex: 1,
+    fontSize: 11.5,
+    fontWeight: '500',
     color: colors.text.secondary,
-    fontWeight: '600',
-    marginTop: 1,
   },
-  actionRow: {
+  viewDetailsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,

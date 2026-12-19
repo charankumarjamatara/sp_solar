@@ -18,10 +18,8 @@ import { ErrorView } from '../../../../components/ui/ErrorState';
 import { AppCard } from '../../../../components/ui/AppCard';
 import { StatusPill } from '../../../../components/ui/StatusPill';
 import { AppButton } from '../../../../components/ui/AppButton';
-import { AppAvatar } from '../../../../components/ui/AppAvatar';
 import { BeforeAfterViewer } from '../../../../components/tickets/BeforeAfterViewer';
-import { TicketProgressTimeline } from '../../../../components/tickets/TicketProgressTimeline';
-import { RatingStars } from '../../../../components/feedback/RatingStars';
+import { CustomerTicketTimeline } from '../../../../components/customer/CustomerTicketTimeline';
 import { useTicketDetails } from '../../../../hooks/useTicketDetails';
 import {
   formatDate,
@@ -83,11 +81,6 @@ export default function TicketDetailsScreen() {
       </ScreenWrapper>
     );
   }
-
-  const isResolved = ticket.status === 'RESOLVED';
-  const isClosed = ticket.status === 'CLOSED';
-  const isResolvedOrClosed = isResolved || isClosed;
-  const hasFeedback = Boolean(ticket.feedback);
 
   const customerImages = ticket.images.filter((img) => img.stage === 'CUSTOMER_ISSUE');
   const technicianImages = ticket.images.filter(
@@ -209,7 +202,7 @@ export default function TicketDetailsScreen() {
           )}
         </AppCard>
 
-        {/* 4. Repair Progress Timeline */}
+        {/* 2. Service Lifecycle Timeline (3 stages) */}
         <AppCard variant="elevated" style={styles.sectionCard}>
           <View style={styles.cardHeaderRow}>
             <View style={styles.cardHeaderIconCircle}>
@@ -223,246 +216,24 @@ export default function TicketDetailsScreen() {
             </View>
           </View>
 
-          <TicketProgressTimeline
+          <CustomerTicketTimeline
             currentStatus={ticket.status}
             dates={{
               raisedAt: ticket.createdAt,
-              assignedAt: ticket.assignedAt || ticket.technician?.assignedAt,
               inProgressAt: ticket.inProgressAt,
               resolvedAt: ticket.resolvedAt || ticket.resolution?.resolvedAt,
               closedAt: ticket.closedAt,
-              feedbackAt: ticket.feedback?.createdAt,
             }}
-            hasTechnician={Boolean(ticket.technician)}
-            technicianName={ticket.technician?.name}
-            hasFeedback={hasFeedback}
           />
         </AppCard>
 
-        {/* 5. Assigned Technician Information */}
-        <AppCard variant="elevated" style={styles.sectionCard}>
-          <View style={styles.cardHeaderRow}>
-            <View style={styles.cardHeaderIconCircle}>
-              <Ionicons name="person-outline" size={17} color={colors.navy[800]} />
-            </View>
-            <View style={styles.cardHeaderCol}>
-              <Text style={styles.cardHeaderTitle}>Assigned Technician</Text>
-              <Text style={styles.cardHeaderSubtitle}>
-                Certified solar equipment engineer
-              </Text>
-            </View>
-          </View>
-
-          {ticket.technician ? (
-            <View style={styles.techProfileBox}>
-              <View style={styles.techAvatarWrapper}>
-                <AppAvatar
-                  name={ticket.technician.name}
-                  url={ticket.technician.avatarUrl}
-                  size={54}
-                  variant="navy"
-                />
-              </View>
-
-              <View style={styles.techDetailsColumn}>
-                <Text style={styles.techNameText}>{ticket.technician.name}</Text>
-                <Text style={styles.techSpecializationText}>
-                  {ticket.technician.specialization || 'Solar PV Systems Specialist'}
-                </Text>
-
-                <View style={styles.techAssignmentRow}>
-                  <Ionicons name="checkmark-circle" size={13} color={colors.feedback.success} style={{ marginRight: 4 }} />
-                  <Text style={styles.techAssignmentText}>
-                    {ticket.assignedAt || ticket.technician.assignedAt
-                      ? `Assigned on ${formatDate(ticket.assignedAt || ticket.technician.assignedAt)}`
-                      : 'Assigned to your service request'}
-                  </Text>
-                </View>
-
-                {ticket.technician.phoneNumber ? (
-                  <TouchableOpacity
-                    style={styles.techContactBtn}
-                    activeOpacity={0.8}
-                    onPress={() => Linking.openURL(`tel:${ticket.technician!.phoneNumber}`)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Call technician ${ticket.technician.name}`}
-                  >
-                    <Ionicons name="call" size={14} color={colors.navy[900]} style={{ marginRight: 5 }} />
-                    <Text style={styles.techContactBtnText}>
-                      Call Specialist ({ticket.technician.phoneNumber})
-                    </Text>
-                  </TouchableOpacity>
-                ) : null}
-              </View>
-            </View>
-          ) : (
-            <View style={styles.techPendingBox}>
-              <View style={styles.techPendingIconCircle}>
-                <Ionicons name="time-outline" size={24} color={colors.navy[700]} />
-              </View>
-              <Text style={styles.techPendingTitle}>Technician Assignment Pending</Text>
-              <Text style={styles.techPendingSubtitle}>
-                Our dispatch coordination team is reviewing your request and will assign a certified solar technician.
-              </Text>
-            </View>
-          )}
-        </AppCard>
-
-        {/* Chronological Repair Updates Log (if available) */}
-        {ticket.updates && ticket.updates.length > 0 && (
-          <AppCard variant="elevated" style={styles.sectionCard}>
-            <View style={styles.cardHeaderRow}>
-              <View style={styles.cardHeaderIconCircle}>
-                <Ionicons name="newspaper-outline" size={17} color={colors.navy[800]} />
-              </View>
-              <View style={styles.cardHeaderCol}>
-                <Text style={styles.cardHeaderTitle}>Technician Activity Log</Text>
-                <Text style={styles.cardHeaderSubtitle}>
-                  Field inspection and repair progress updates
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.updatesContainer}>
-              {ticket.updates.map((update, index) => (
-                <View key={update.id} style={styles.updateRow}>
-                  <View style={styles.updateIndicatorCol}>
-                    <View style={styles.updateBulletDot} />
-                    {index < ticket.updates!.length - 1 && (
-                      <View style={styles.updateLine} />
-                    )}
-                  </View>
-
-                  <View style={[styles.updateContentCol, index < ticket.updates!.length - 1 && styles.updateSpacing]}>
-                    <View style={styles.updateMetaRow}>
-                      <Text style={styles.updateTitleText}>{update.title}</Text>
-                      <Text style={styles.updateTimestampText}>
-                        {formatRelativeTime(update.timestamp)}
-                      </Text>
-                    </View>
-                    <Text style={styles.updateMessageText}>{update.message}</Text>
-                  </View>
-                </View>
-              ))}
-            </View>
-          </AppCard>
-        )}
-
-        {/* 6. Repair Images — Before and After Documentation */}
+        {/* 3. Repair Photos & Evidence */}
         <BeforeAfterViewer
           images={technicianImages}
           isPendingUpload={ticket.status === 'RAISED' || ticket.status === 'ASSIGNED'}
         />
 
-        {/* Resolution Summary (If ticket is resolved or closed with resolution data) */}
-        {isResolvedOrClosed && ticket.resolution && (
-          <AppCard variant="elevated" style={styles.sectionCard}>
-            <View style={styles.cardHeaderRow}>
-              <View style={[styles.cardHeaderIconCircle, { backgroundColor: colors.feedback.successBg }]}>
-                <Ionicons name="shield-checkmark" size={17} color={colors.feedback.success} />
-              </View>
-              <View style={styles.cardHeaderCol}>
-                <Text style={styles.cardHeaderTitle}>Resolution Summary</Text>
-                <Text style={styles.cardHeaderSubtitle}>
-                  Verified by technician on {formatDate(ticket.resolution.resolvedAt)}
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.resolutionNotesBox}>
-              <Text style={styles.resolutionNotesLabel}>Technician Resolution Notes:</Text>
-              <Text style={styles.resolutionNotesBody}>
-                &ldquo;{ticket.resolution.technicianNotes}&rdquo;
-              </Text>
-            </View>
-
-            <View style={styles.resolutionMetaGrid}>
-              {ticket.resolution.rootCause ? (
-                <View style={styles.resolutionMetaRow}>
-                  <Text style={styles.resolutionMetaKey}>Root Cause:</Text>
-                  <Text style={styles.resolutionMetaVal}>{ticket.resolution.rootCause}</Text>
-                </View>
-              ) : null}
-
-              {ticket.resolution.partsReplaced && ticket.resolution.partsReplaced.length > 0 && (
-                <View style={styles.resolutionMetaRow}>
-                  <Text style={styles.resolutionMetaKey}>Parts Replaced:</Text>
-                  <Text style={styles.resolutionMetaVal}>
-                    {ticket.resolution.partsReplaced.join(', ')}
-                  </Text>
-                </View>
-              )}
-
-              <View style={styles.resolutionMetaRow}>
-                <Text style={styles.resolutionMetaKey}>Resolved On:</Text>
-                <Text style={styles.resolutionMetaVal}>
-                  {formatDateTime(ticket.resolution.resolvedAt)}
-                </Text>
-              </View>
-            </View>
-          </AppCard>
-        )}
-
-        {/* 7. Customer Feedback Section */}
-        {isResolvedOrClosed && (
-          <AppCard variant="elevated" style={styles.sectionCard}>
-            <View style={styles.cardHeaderRow}>
-              <View style={[styles.cardHeaderIconCircle, { backgroundColor: colors.gold[100] }]}>
-                <Ionicons name="star" size={17} color={colors.gold[700]} />
-              </View>
-              <View style={styles.cardHeaderCol}>
-                <Text style={styles.cardHeaderTitle}>
-                  {hasFeedback ? 'Service Review' : 'Rate Your Repair Experience'}
-                </Text>
-                <Text style={styles.cardHeaderSubtitle}>
-                  Customer verification and technician rating
-                </Text>
-              </View>
-            </View>
-
-            {hasFeedback && ticket.feedback ? (
-              <View style={styles.feedbackRecordedBox}>
-                <View style={styles.feedbackRatingStrip}>
-                  <RatingStars rating={ticket.feedback.rating} size={20} />
-                  <Text style={styles.feedbackRatingScore}>
-                    {ticket.feedback.rating}.0 / 5.0
-                  </Text>
-                </View>
-
-                {ticket.feedback.comment ? (
-                  <Text style={styles.feedbackCommentText}>
-                    &ldquo;{ticket.feedback.comment}&rdquo;
-                  </Text>
-                ) : null}
-
-                {ticket.feedback.createdAt && (
-                  <Text style={styles.feedbackSubmittedDate}>
-                    Submitted on {formatDate(ticket.feedback.createdAt)}
-                  </Text>
-                )}
-              </View>
-            ) : (
-              <View style={styles.feedbackPromptBox}>
-                <Text style={styles.feedbackPromptText}>
-                  Your solar system issue has been marked as resolved. Please take a moment to evaluate the technician&apos;s workmanship and punctuality.
-                </Text>
-                <TouchableOpacity
-                  style={styles.feedbackSubmitCTA}
-                  activeOpacity={0.8}
-                  onPress={() => router.push(`/(customer)/tickets/${ticket.id}/feedback` as any)}
-                  accessibilityRole="button"
-                  accessibilityLabel="Rate and review service"
-                >
-                  <Ionicons name="star" size={15} color={colors.navy[900]} style={{ marginRight: 6 }} />
-                  <Text style={styles.feedbackSubmitCTAText}>Submit Service Review</Text>
-                  <Ionicons name="arrow-forward" size={14} color={colors.navy[900]} style={{ marginLeft: 6 }} />
-                </TouchableOpacity>
-              </View>
-            )}
-          </AppCard>
-        )}
-
-        {/* 8. Dedicated Contact Support Card */}
+        {/* 4. Contact Support */}
         <View style={styles.supportBannerCard}>
           <View style={styles.supportBannerLeft}>
             <View style={styles.supportIconBadge}>
@@ -810,243 +581,7 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
 
-  /* 5. Technician Profile Box */
-  techProfileBox: {
-    flexDirection: 'row',
-    backgroundColor: colors.surfaceSubtle,
-    borderRadius: borderRadius.medium,
-    padding: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.border.default,
-  },
-  techAvatarWrapper: {
-    marginRight: spacing.md,
-  },
-  techDetailsColumn: {
-    flex: 1,
-  },
-  techNameText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: colors.navy[800],
-    marginBottom: 2,
-  },
-  techSpecializationText: {
-    fontSize: 12,
-    color: colors.text.secondary,
-    marginBottom: 6,
-  },
-  techAssignmentRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: spacing.sm,
-  },
-  techAssignmentText: {
-    fontSize: 11,
-    fontWeight: '500',
-    color: colors.feedback.success,
-  },
-  techContactBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.gold[300],
-    paddingVertical: 7,
-    paddingHorizontal: 12,
-    borderRadius: borderRadius.pill,
-    alignSelf: 'flex-start',
-  },
-  techContactBtnText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: colors.navy[900],
-  },
-  techPendingBox: {
-    backgroundColor: colors.surfaceSubtle,
-    borderRadius: borderRadius.medium,
-    padding: spacing.lg,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.border.subtle,
-  },
-  techPendingIconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.navy[50],
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: spacing.xs,
-  },
-  techPendingTitle: {
-    fontSize: 13.5,
-    fontWeight: '700',
-    color: colors.navy[800],
-    marginBottom: 3,
-    textAlign: 'center',
-  },
-  techPendingSubtitle: {
-    fontSize: 11.5,
-    color: colors.text.secondary,
-    textAlign: 'center',
-    lineHeight: 16,
-    maxWidth: 290,
-  },
-
-  /* Activity Updates Log */
-  updatesContainer: {
-    paddingLeft: spacing.xs,
-  },
-  updateRow: {
-    flexDirection: 'row',
-  },
-  updateIndicatorCol: {
-    alignItems: 'center',
-    width: 20,
-  },
-  updateBulletDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: colors.navy[800],
-    borderWidth: 2,
-    borderColor: colors.navy[100],
-    marginTop: 3,
-  },
-  updateLine: {
-    width: 2,
-    flex: 1,
-    backgroundColor: colors.border.default,
-    marginVertical: 2,
-  },
-  updateContentCol: {
-    flex: 1,
-    paddingLeft: spacing.sm,
-  },
-  updateSpacing: {
-    paddingBottom: spacing.md,
-  },
-  updateMetaRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 2,
-  },
-  updateTitleText: {
-    fontSize: 12.5,
-    fontWeight: '700',
-    color: colors.navy[800],
-  },
-  updateTimestampText: {
-    fontSize: 10.5,
-    color: colors.text.muted,
-  },
-  updateMessageText: {
-    fontSize: 12,
-    color: colors.text.secondary,
-    lineHeight: 16.5,
-  },
-
-  /* Resolution Section */
-  resolutionNotesBox: {
-    backgroundColor: colors.surfaceSubtle,
-    borderRadius: borderRadius.medium,
-    padding: spacing.sm + 2,
-    marginBottom: spacing.sm,
-    borderWidth: 1,
-    borderColor: colors.border.subtle,
-  },
-  resolutionNotesLabel: {
-    fontSize: 10.5,
-    fontWeight: '700',
-    color: colors.text.secondary,
-    textTransform: 'uppercase',
-    marginBottom: 3,
-  },
-  resolutionNotesBody: {
-    fontSize: 12.5,
-    fontStyle: 'italic',
-    lineHeight: 18,
-    color: colors.text.primary,
-  },
-  resolutionMetaGrid: {
-    gap: 4,
-    paddingTop: spacing.xs,
-  },
-  resolutionMetaRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  resolutionMetaKey: {
-    fontSize: 11,
-    color: colors.text.secondary,
-  },
-  resolutionMetaVal: {
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: colors.navy[800],
-  },
-
-  /* Feedback Section */
-  feedbackRecordedBox: {
-    backgroundColor: colors.surfaceSubtle,
-    borderRadius: borderRadius.medium,
-    padding: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.border.default,
-  },
-  feedbackRatingStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginBottom: spacing.xs,
-  },
-  feedbackRatingScore: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.navy[800],
-  },
-  feedbackCommentText: {
-    fontSize: 12.5,
-    fontStyle: 'italic',
-    color: colors.text.secondary,
-    lineHeight: 17,
-    marginBottom: 6,
-  },
-  feedbackSubmittedDate: {
-    fontSize: 10.5,
-    color: colors.text.muted,
-  },
-  feedbackPromptBox: {
-    backgroundColor: colors.gold[50],
-    borderRadius: borderRadius.medium,
-    padding: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.gold[200],
-  },
-  feedbackPromptText: {
-    fontSize: 12,
-    lineHeight: 17,
-    color: colors.navy[900],
-    marginBottom: spacing.md,
-  },
-  feedbackSubmitCTA: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.gold[500],
-    paddingVertical: 9,
-    paddingHorizontal: spacing.md,
-    borderRadius: borderRadius.pill,
-    alignSelf: 'flex-start',
-  },
-  feedbackSubmitCTAText: {
-    fontSize: 12.5,
-    fontWeight: '700',
-    color: colors.navy[900],
-  },
-
-  /* 8. Dedicated Contact Support Card */
+  /* 4. Dedicated Contact Support Card */
   supportBannerCard: {
     backgroundColor: colors.navy[800],
     borderRadius: borderRadius.large,

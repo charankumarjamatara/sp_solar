@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -13,25 +13,96 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
-import { StatusPill } from '../../components/ui/StatusPill';
 import { LoadingView } from '../../components/ui/LoadingState';
 import { ErrorView } from '../../components/ui/ErrorState';
 import { colors } from '../../constants/colors';
 import { spacing } from '../../constants/theme';
 import { BRAND } from '../../constants/brand';
 import { useAuth } from '../../hooks/useAuth';
-import { mockDashboardService, DashboardData } from '../../services/mockDashboardService';
 import { ticketService } from '../../services/tickets/ticketService';
-import { Ticket } from '../../types';
-import { formatRelativeTime } from '../../utils/formatters';
+import { Ticket, TicketStatus } from '../../types';
+import { formatRelativeTime, getTicketCategoryLabel } from '../../utils/formatters';
+
+interface CustomerStatusMeta {
+  label: string;
+  bg: string;
+  border: string;
+  text: string;
+}
+
+const getCustomerHomeStatusMeta = (status: TicketStatus | string): CustomerStatusMeta => {
+  switch (status) {
+    case 'RAISED':
+      return {
+        label: 'Raised',
+        bg: '#EFF8FF',
+        border: '#B2DDFF',
+        text: '#175CD3',
+      };
+    case 'ASSIGNED':
+    case 'IN_PROGRESS':
+    case 'AWAITING_ADMIN_REVIEW':
+      return {
+        label:
+          status === 'ASSIGNED'
+            ? 'Assigned'
+            : status === 'AWAITING_ADMIN_REVIEW'
+              ? 'Under Review'
+              : 'In Progress',
+        bg: '#FEFDF0',
+        border: '#F9DBAF',
+        text: '#B54708',
+      };
+    case 'RESOLVED':
+      return {
+        label: 'Resolved',
+        bg: '#ECFDF3',
+        border: '#A6F4C5',
+        text: '#027A48',
+      };
+    case 'CLOSED':
+      return {
+        label: 'Closed',
+        bg: '#F2F4F7',
+        border: '#D0D5DD',
+        text: '#475467',
+      };
+    default:
+      return {
+        label: String(status).replace(/_/g, ' '),
+        bg: '#F2F4F7',
+        border: '#D0D5DD',
+        text: '#475467',
+      };
+  }
+};
+
+const getActiveTicketNextStep = (ticket: Ticket): string => {
+  if (ticket.status === 'IN_PROGRESS') {
+    return ticket.technician?.name
+      ? `Technician on site · ${ticket.technician.name}`
+      : 'Repair work is currently in progress';
+  }
+  if (ticket.status === 'AWAITING_ADMIN_REVIEW') {
+    return ticket.technician?.name
+      ? `Work submitted by ${ticket.technician.name} · Admin quality review`
+      : 'Repair report submitted · Under admin review';
+  }
+  if (ticket.status === 'ASSIGNED') {
+    return ticket.technician?.name
+      ? `Technician assigned · ${ticket.technician.name}`
+      : 'Technician assigned · Visit being scheduled';
+  }
+  return 'Request logged · Awaiting technician assignment';
+};
 
 export default function CustomerHomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   useAuth();
 
-  const [dashboardData, setDashboardData] = useState<DashboardData | null>(null);
   const [allTickets, setAllTickets] = useState<Ticket[]>([]);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string>(() => new Date().toISOString());
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState(false);
@@ -43,13 +114,9 @@ export default function CustomerHomeScreen() {
     setError(false);
 
     try {
-      const [dashResult, ticketsResult] = await Promise.all([
-        mockDashboardService.getDashboardData(),
-        ticketService.getTickets(),
-      ]);
-
-      setDashboardData(dashResult);
+      const ticketsResult = await ticketService.getTickets();
       setAllTickets(ticketsResult.items || []);
+      setLastSyncedAt(new Date().toISOString());
     } catch {
       setError(true);
     } finally {
@@ -60,14 +127,12 @@ export default function CustomerHomeScreen() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      mockDashboardService.getDashboardData(),
-      ticketService.getTickets(),
-    ])
-      .then(([dashResult, ticketsResult]) => {
+    ticketService
+      .getTickets()
+      .then((ticketsResult) => {
         if (active) {
-          setDashboardData(dashResult);
           setAllTickets(ticketsResult.items || []);
+          setLastSyncedAt(new Date().toISOString());
           setIsLoading(false);
         }
       })
@@ -83,7 +148,6 @@ export default function CustomerHomeScreen() {
     };
   }, []);
 
-  // Refresh ticket data whenever the home screen comes into active focus
   useFocusEffect(
     useCallback(() => {
       let active = true;
@@ -92,10 +156,11 @@ export default function CustomerHomeScreen() {
         .then((res) => {
           if (active && res.items) {
             setAllTickets(res.items);
+            setLastSyncedAt(new Date().toISOString());
           }
         })
         .catch(() => {
-          // Keep previous tickets on background focus error
+          // Keep existing data on background focus error
         });
 
       return () => {
@@ -104,56 +169,66 @@ export default function CustomerHomeScreen() {
     }, [])
   );
 
-  // Derive dynamic ticket statistics from existing data source
-  const openCount = allTickets.filter(t =>
-    ['RAISED', 'ASSIGNED', 'IN_PROGRESS'].includes(t.status)
-  ).length;
-  const resolvedCount = allTickets.filter(t =>
-    ['RESOLVED', 'CLOSED'].includes(t.status)
-  ).length;
+  // Consistent Service Metrics derived directly from Customer's live ticket records
+  const serviceMetrics = useMemo(() => {
+    const total = allTickets.length;
+    const pending = allTickets.filter((t) => t.status === 'RAISED').length;
+    const active = allTickets.filter((t) =>
+      ['ASSIGNED', 'IN_PROGRESS', 'AWAITING_ADMIN_REVIEW'].includes(t.status)
+    ).length;
+    const done = allTickets.filter((t) =>
+      ['RESOLVED', 'CLOSED'].includes(t.status)
+    ).length;
+    return { total, active, done, pending };
+  }, [allTickets]);
 
-  // Active or latest ticket for the primary preview card
-  const activeTicket =
-    allTickets.find(t => ['IN_PROGRESS', 'ASSIGNED', 'RAISED'].includes(t.status)) ||
-    allTickets[0] ||
-    dashboardData?.activeTicket ||
-    null;
-
-  // Energy overview metrics sourced from mock service with fallbacks
-  const energyMetrics = dashboardData?.energyOverview || {
-    usedAtHome: '12.6 kWh',
-    storedEnergy: '3.9 kWh',
-    exportedToGrid: '3.1 kWh',
-  };
-
-  if (isLoading && !dashboardData) {
-    return <LoadingView message="Loading your solar dashboard..." />;
-  }
-
-  if (error && !dashboardData) {
-    return (
-      <ErrorView
-        message="Unable to load your solar dashboard information."
-        onRetry={() => loadData(false)}
-      />
+  // Primary active ticket for the Active Ticket Status section (only non-completed tickets)
+  const primaryActiveTicket = useMemo(() => {
+    const openTickets = allTickets.filter((t) =>
+      ['RAISED', 'ASSIGNED', 'IN_PROGRESS', 'AWAITING_ADMIN_REVIEW'].includes(t.status)
     );
+    return (
+      openTickets.find((t) => t.status === 'IN_PROGRESS') ||
+      openTickets.find((t) => t.status === 'AWAITING_ADMIN_REVIEW') ||
+      openTickets.find((t) => t.status === 'ASSIGNED') ||
+      openTickets[0] ||
+      null
+    );
+  }, [allTickets]);
+
+  // Latest two relevant ticket activity items sorted newest updated first
+  const recentActivityTickets = useMemo(() => {
+    return [...allTickets]
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+      .slice(0, 2);
+  }, [allTickets]);
+
+  if (isLoading) {
+    return <LoadingView message="Loading your solar service hub..." />;
   }
+
+  if (error) {
+    return <ErrorView message="Could not load your service summary" onRetry={() => loadData(false)} />;
+  }
+
+  const activeStatusMeta = primaryActiveTicket
+    ? getCustomerHomeStatusMeta(primaryActiveTicket.status)
+    : null;
 
   return (
     <ScreenWrapper
       scrollable
-      disableContentPadding
-      edges={['left', 'right']}
-      onRefresh={() => loadData(true)}
       isRefreshing={isRefreshing}
+      onRefresh={() => loadData(true)}
+      disableContentPadding
       contentContainerStyle={styles.scrollContent}
+      edges={['bottom']}
       statusBarStyle="dark"
     >
-      {/* Translucent Dark Status Bar on Android/iOS so hero image seamlessly covers behind status bar */}
       <RNStatusBar barStyle="dark-content" translucent backgroundColor="transparent" />
       <StatusBar style="dark" />
 
-      {/* 1 & 2. IMMERSIVE CONTINUOUS HERO SECTION WITH OVERLAID BRAND LOGO */}
+      {/* 1. Brand Header & Approved Solar House Hero */}
       <View style={styles.heroSection}>
         <Image
           source={require('../../assets/solar-house-hero.png')}
@@ -163,7 +238,6 @@ export default function CustomerHomeScreen() {
           accessibilityLabel="Modern residential house with rooftop solar panels"
         />
 
-        {/* Official SP Solar Solutions Brand Logo Overlay - Matched with other screens */}
         <View
           style={[
             styles.heroLogoOverlay,
@@ -196,89 +270,80 @@ export default function CustomerHomeScreen() {
         </View>
       </View>
 
-      {/* 3. DASHBOARD BODY */}
+      {/* 2. Main Dashboard Content */}
       <View style={styles.dashboardBody}>
-        {/* 3.A System Overview Card - Prominent white card overlapping the solar hero */}
-        <View style={styles.systemOverviewCard}>
-          <View style={styles.systemOverviewHeader}>
-            <Ionicons name="layers-outline" size={17} color={colors.navy[900]} />
-            <Text style={styles.systemOverviewTitle}>System Overview</Text>
+        {/* A. Service Metrics White Card */}
+        <View style={styles.serviceMetricsCard}>
+          <View style={styles.serviceMetricsHeader}>
+            <Text style={styles.serviceMetricsTitle}>Service Metrics</Text>
           </View>
 
           <View style={styles.metricsRow}>
-            {/* Metric 1: Used at Home */}
-            <View style={styles.metricColumn}>
-              <View style={styles.metricIconWrapper}>
-                <Ionicons name="flash" size={18} color="#E5A83B" />
-              </View>
-              <Text style={styles.metricValue}>{energyMetrics.usedAtHome}</Text>
-              <Text style={styles.metricLabel}>Used at Home</Text>
-            </View>
+            <TouchableOpacity
+              style={styles.metricColumn}
+              activeOpacity={0.7}
+              onPress={() => router.push({ pathname: '/(customer)/tickets', params: { status: 'ALL' } })}
+              accessibilityRole="button"
+              accessibilityLabel={`Total tickets: ${serviceMetrics.total}`}
+            >
+              <Text style={[styles.metricValue, { color: '#001735' }]}>
+                {serviceMetrics.total}
+              </Text>
+              <Text style={styles.metricLabel}>Total</Text>
+            </TouchableOpacity>
 
             <View style={styles.metricDivider} />
 
-            {/* Metric 2: Stored Energy */}
-            <View style={styles.metricColumn}>
-              <View style={styles.metricIconWrapper}>
-                <Ionicons name="battery-charging" size={18} color="#E5A83B" />
-              </View>
-              <Text style={styles.metricValue}>{energyMetrics.storedEnergy}</Text>
-              <Text style={styles.metricLabel}>Stored Energy</Text>
-            </View>
+            <TouchableOpacity
+              style={styles.metricColumn}
+              activeOpacity={0.7}
+              onPress={() => router.push({ pathname: '/(customer)/tickets', params: { status: 'IN_PROGRESS' } })}
+              accessibilityRole="button"
+              accessibilityLabel={`Active tickets: ${serviceMetrics.active}`}
+            >
+              <Text style={[styles.metricValue, { color: '#DDA746' }]}>
+                {serviceMetrics.active}
+              </Text>
+              <Text style={styles.metricLabel}>Active</Text>
+            </TouchableOpacity>
 
             <View style={styles.metricDivider} />
 
-            {/* Metric 3: Exported to Grid */}
-            <View style={styles.metricColumn}>
-              <View style={styles.metricIconWrapper}>
-                <Ionicons name="git-network-outline" size={18} color="#E5A83B" />
-              </View>
-              <Text style={styles.metricValue}>{energyMetrics.exportedToGrid}</Text>
-              <Text style={styles.metricLabel}>Exported to Grid</Text>
-            </View>
+            <TouchableOpacity
+              style={styles.metricColumn}
+              activeOpacity={0.7}
+              onPress={() => router.push({ pathname: '/(customer)/tickets', params: { status: 'RESOLVED' } })}
+              accessibilityRole="button"
+              accessibilityLabel={`Done tickets: ${serviceMetrics.done}`}
+            >
+              <Text style={[styles.metricValue, { color: '#16A34A' }]}>
+                {serviceMetrics.done}
+              </Text>
+              <Text style={styles.metricLabel}>Done</Text>
+            </TouchableOpacity>
+
+            <View style={styles.metricDivider} />
+
+            <TouchableOpacity
+              style={styles.metricColumn}
+              activeOpacity={0.7}
+              onPress={() => router.push({ pathname: '/(customer)/tickets', params: { status: 'RAISED' } })}
+              accessibilityRole="button"
+              accessibilityLabel={`Pending tickets: ${serviceMetrics.pending}`}
+            >
+              <Text style={[styles.metricValue, { color: '#667085' }]}>
+                {serviceMetrics.pending}
+              </Text>
+              <Text style={styles.metricLabel}>Pending</Text>
+            </TouchableOpacity>
           </View>
+
+          <Text style={styles.metricsFootnote}>
+            Updated {formatRelativeTime(lastSyncedAt)} · Total tickets managed
+          </Text>
         </View>
 
-        {/* 3.B Ticket Summary - Horizontally Aligned Active & Resolved Cards */}
-        <View style={styles.ticketSummaryRow}>
-          {/* Card 1: Active Tickets */}
-          <TouchableOpacity
-            style={styles.activeTicketsCard}
-            activeOpacity={0.7}
-            onPress={() => router.push({ pathname: '/(customer)/tickets', params: { status: 'IN_PROGRESS' } })}
-            accessibilityRole="button"
-            accessibilityLabel={`Active Tickets: ${openCount}`}
-          >
-            <View style={styles.activeTicketIconBadge}>
-              <Ionicons name="construct" size={19} color="#B57914" />
-            </View>
-            <View style={styles.ticketSummaryTextCol}>
-              <Text style={styles.ticketSummaryLabel}>Active Tickets</Text>
-              <Text style={styles.ticketSummaryCount}>{openCount}</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={16} color="#B57914" style={styles.ticketSummaryChevron} />
-          </TouchableOpacity>
-
-          {/* Card 2: Resolved Tickets */}
-          <TouchableOpacity
-            style={styles.resolvedTicketsCard}
-            activeOpacity={0.7}
-            onPress={() => router.push({ pathname: '/(customer)/tickets', params: { status: 'RESOLVED' } })}
-            accessibilityRole="button"
-            accessibilityLabel={`Resolved Tickets: ${resolvedCount}`}
-          >
-            <View style={styles.resolvedTicketIconBadge}>
-              <Ionicons name="checkmark-circle" size={19} color="#12B76A" />
-            </View>
-            <View style={styles.ticketSummaryTextCol}>
-              <Text style={styles.ticketSummaryLabel}>Resolved Tickets</Text>
-              <Text style={styles.ticketSummaryCount}>{resolvedCount}</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={16} color="#12B76A" style={styles.ticketSummaryChevron} />
-          </TouchableOpacity>
-        </View>
-
-        {/* 3.C Raise an Issue CTA - Prominent Full-Width Navy Action Card */}
+        {/* B. Raise an Issue CTA */}
         <TouchableOpacity
           style={styles.raiseIssueActionCard}
           activeOpacity={0.85}
@@ -287,7 +352,7 @@ export default function CustomerHomeScreen() {
           accessibilityLabel="Raise an Issue: Report a service or maintenance issue"
         >
           <View style={styles.raiseIssueIconBadge}>
-            <Ionicons name="add" size={26} color={colors.navy[900]} />
+            <Ionicons name="add" size={25} color={colors.navy[900]} />
           </View>
 
           <View style={styles.raiseIssueTextCol}>
@@ -300,12 +365,70 @@ export default function CustomerHomeScreen() {
           </View>
         </TouchableOpacity>
 
-        {/* 3.D Recent Service Activity */}
+        {/* C. Active Ticket Status */}
+        <View style={styles.sectionBlock}>
+          <Text style={styles.sectionHeading}>Active Ticket Status</Text>
+
+          {primaryActiveTicket && activeStatusMeta ? (
+            <TouchableOpacity
+              style={styles.activeStatusCard}
+              activeOpacity={0.78}
+              onPress={() => router.push(`/(customer)/tickets/${primaryActiveTicket.id}`)}
+              accessibilityRole="button"
+              accessibilityLabel={`Active ticket #${primaryActiveTicket.ticketNumber}: ${getTicketCategoryLabel(primaryActiveTicket.category) || primaryActiveTicket.categoryLabel}`}
+            >
+              <View style={styles.activeStatusTopRow}>
+                <Text style={styles.activeStatusTitle} numberOfLines={1}>
+                  {getTicketCategoryLabel(primaryActiveTicket.category) ||
+                    primaryActiveTicket.categoryLabel ||
+                    'Solar Service Request'}
+                </Text>
+
+                <View
+                  style={[
+                    styles.statusTagPill,
+                    {
+                      backgroundColor: activeStatusMeta.bg,
+                      borderColor: activeStatusMeta.border,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.statusTagText, { color: activeStatusMeta.text }]}>
+                    {activeStatusMeta.label}
+                  </Text>
+                </View>
+              </View>
+
+              <Text style={styles.activeStatusMeta} numberOfLines={1}>
+                Ticket #{primaryActiveTicket.ticketNumber} · Updated{' '}
+                {formatRelativeTime(primaryActiveTicket.updatedAt)}
+              </Text>
+
+              {primaryActiveTicket.description ? (
+                <Text style={styles.activeStatusDesc} numberOfLines={2}>
+                  {primaryActiveTicket.description}
+                </Text>
+              ) : null}
+
+              <Text style={styles.activeStatusNextStep} numberOfLines={1}>
+                {getActiveTicketNextStep(primaryActiveTicket)}
+              </Text>
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptyCardTitle}>No active service tickets</Text>
+              <Text style={styles.emptyCardSubtitle}>
+                All your solar service requests are currently resolved. Tap Raise an Issue if you need assistance.
+              </Text>
+            </View>
+          )}
+        </View>
+
+        {/* D. Recent Service Activity (Latest 2) */}
         <View style={styles.recentActivitySection}>
           <View style={styles.recentActivityHeaderRow}>
             <View style={styles.recentActivityTitleGroup}>
-              <Ionicons name="time-outline" size={17} color={colors.text.primary} style={styles.recentActivityClockIcon} />
-              <Text style={styles.recentActivityTitle}>Recent Service Activity</Text>
+              <Text style={styles.sectionHeadingNoMargin}>Recent Service Activity</Text>
             </View>
 
             <TouchableOpacity
@@ -316,39 +439,70 @@ export default function CustomerHomeScreen() {
               accessibilityLabel="View All Service Tickets"
             >
               <Text style={styles.viewAllActionText}>View All</Text>
-              <Ionicons name="arrow-forward" size={13} color={colors.gold[600]} style={{ marginLeft: 3 }} />
+              <Ionicons
+                name="arrow-forward"
+                size={13}
+                color={colors.gold[600]}
+                style={{ marginLeft: 3 }}
+              />
             </TouchableOpacity>
           </View>
 
-          {activeTicket ? (
-            <TouchableOpacity
-              style={styles.recentTicketCard}
-              activeOpacity={0.75}
-              onPress={() => router.push(`/(customer)/tickets/${activeTicket.id}`)}
-              accessibilityRole="button"
-              accessibilityLabel={`Ticket #${activeTicket.ticketNumber}: ${activeTicket.categoryLabel || activeTicket.category}`}
-            >
-              {/* Tool / Wrench Badge */}
-              <View style={styles.recentTicketIconBadge}>
-                <Ionicons name="construct-outline" size={20} color={colors.navy[800]} />
-              </View>
+          {recentActivityTickets.length > 0 ? (
+            <View style={styles.recentActivityList}>
+              {recentActivityTickets.map((item) => {
+                const statusMeta = getCustomerHomeStatusMeta(item.status);
+                const categoryTitle =
+                  getTicketCategoryLabel(item.category) ||
+                  item.categoryLabel ||
+                  'Solar Service Request';
+                const isDone = item.status === 'RESOLVED' || item.status === 'CLOSED';
+                const timeTimestamp = isDone
+                  ? item.resolvedAt || item.closedAt || item.updatedAt
+                  : item.updatedAt;
 
-              {/* Ticket Information Column */}
-              <View style={styles.recentTicketInfoCol}>
-                <Text style={styles.recentTicketTitle} numberOfLines={1}>
-                  {activeTicket.categoryLabel || activeTicket.category || 'Solar Service Request'}
-                </Text>
-                <Text style={styles.recentTicketMeta} numberOfLines={1}>
-                  Ticket #{activeTicket.ticketNumber} · Updated {formatRelativeTime(activeTicket.updatedAt)}
-                </Text>
-              </View>
+                return (
+                  <TouchableOpacity
+                    key={item.id}
+                    style={styles.recentTicketCard}
+                    activeOpacity={0.75}
+                    onPress={() => router.push(`/(customer)/tickets/${item.id}`)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Ticket #${item.ticketNumber}: ${categoryTitle}`}
+                  >
+                    <View style={styles.recentTicketInfoCol}>
+                      <Text style={styles.recentTicketTitle} numberOfLines={1}>
+                        {categoryTitle}
+                      </Text>
+                      <Text style={styles.recentTicketMeta} numberOfLines={1}>
+                        Ticket #{item.ticketNumber} · {isDone ? 'Completed' : 'Updated'}{' '}
+                        {formatRelativeTime(timeTimestamp)}
+                      </Text>
+                    </View>
 
-              {/* Status Pill */}
-              <StatusPill status={activeTicket.status} size="sm" showDot={false} />
-            </TouchableOpacity>
+                    <View
+                      style={[
+                        styles.statusTagPill,
+                        {
+                          backgroundColor: statusMeta.bg,
+                          borderColor: statusMeta.border,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.statusTagText, { color: statusMeta.text }]}>
+                        {statusMeta.label}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
           ) : (
-            <View style={styles.noRecentTicketsCard}>
-              <Text style={styles.noRecentTicketsText}>No recent service requests found</Text>
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptyCardTitle}>No recent service activity</Text>
+              <Text style={styles.emptyCardSubtitle}>
+                Service updates and ticket history will appear here once you raise a request.
+              </Text>
             </View>
           )}
         </View>
@@ -359,11 +513,11 @@ export default function CustomerHomeScreen() {
 
 const styles = StyleSheet.create({
   scrollContent: {
-    paddingBottom: 40,
+    paddingBottom: 28,
     backgroundColor: colors.background,
   },
 
-  /* 1 & 2. Immersive Continuous Hero Section */
+  /* 1. Brand Header & Hero */
   heroSection: {
     width: '100%',
     position: 'relative',
@@ -373,7 +527,7 @@ const styles = StyleSheet.create({
   heroImage: {
     width: '100%',
     aspectRatio: 456 / 270,
-    minHeight: 200,
+    minHeight: 196,
   },
   heroLogoOverlay: {
     position: 'absolute',
@@ -421,21 +575,22 @@ const styles = StyleSheet.create({
     letterSpacing: 0.1,
   },
 
-  /* 3. Dashboard Body */
+  /* 2. Dashboard Body */
   dashboardBody: {
     paddingHorizontal: spacing.md,
     paddingTop: spacing.xs,
   },
 
-  /* 3.A System Overview Card */
-  systemOverviewCard: {
+  /* A. Service Metrics Card */
+  serviceMetricsCard: {
     backgroundColor: colors.white,
-    borderRadius: 24,
+    borderRadius: 22,
     marginTop: -26,
-    paddingVertical: 18,
-    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 14,
+    paddingHorizontal: 14,
     borderWidth: 1,
-    borderColor: '#EDF0F3',
+    borderColor: '#E4E7EC',
     ...Platform.select({
       ios: {
         shadowColor: colors.navy[800],
@@ -451,154 +606,58 @@ const styles = StyleSheet.create({
       },
     }),
   },
-  systemOverviewHeader: {
+  serviceMetricsHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 14,
   },
-  systemOverviewTitle: {
+  serviceMetricsTitle: {
     fontSize: 15.5,
     fontWeight: '700',
     color: colors.navy[900],
-    marginLeft: 8,
     letterSpacing: -0.2,
   },
   metricsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    marginBottom: 12,
   },
   metricColumn: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  metricIconWrapper: {
-    height: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 6,
+    paddingVertical: 2,
   },
   metricValue: {
-    fontSize: 15.5,
-    fontWeight: '700',
-    color: colors.text.primary,
-    marginBottom: 3,
-    letterSpacing: -0.2,
+    fontSize: 22,
+    fontWeight: '800',
+    lineHeight: 26,
+    marginBottom: 2,
+    letterSpacing: -0.3,
   },
   metricLabel: {
     fontSize: 11.5,
-    fontWeight: '400',
+    fontWeight: '500',
     color: colors.text.secondary,
     textAlign: 'center',
   },
   metricDivider: {
     width: 1,
-    height: 36,
-    backgroundColor: '#F0F2F5',
+    height: 30,
+    backgroundColor: '#EDF0F4',
     alignSelf: 'center',
   },
-
-  /* 3.B Ticket Summary Cards */
-  ticketSummaryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 14,
-    marginBottom: 16,
-    gap: 12,
-  },
-  activeTicketsCard: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFF8EB',
-    borderRadius: 18,
-    minHeight: 68,
-    paddingVertical: 13,
-    paddingHorizontal: 12,
-    borderWidth: 1,
-    borderColor: '#FCE7C6',
-    ...Platform.select({
-      ios: {
-        shadowColor: '#B57914',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.04,
-        shadowRadius: 6,
-      },
-      android: {
-        elevation: 1.5,
-      },
-      default: {
-        boxShadow: '0 2px 6px rgba(181, 121, 20, 0.04)',
-      },
-    }),
-  },
-  activeTicketIconBadge: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: '#FDECC8',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 9,
-  },
-  resolvedTicketsCard: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#ECFDF3',
-    borderRadius: 18,
-    minHeight: 68,
-    paddingVertical: 13,
-    paddingHorizontal: 12,
-    borderWidth: 1,
-    borderColor: '#D1FADF',
-    ...Platform.select({
-      ios: {
-        shadowColor: '#12B76A',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.04,
-        shadowRadius: 6,
-      },
-      android: {
-        elevation: 1.5,
-      },
-      default: {
-        boxShadow: '0 2px 6px rgba(18, 183, 106, 0.04)',
-      },
-    }),
-  },
-  resolvedTicketIconBadge: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: '#D1FADF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 9,
-  },
-  ticketSummaryTextCol: {
-    flex: 1,
-    justifyContent: 'center',
-  },
-  ticketSummaryLabel: {
+  metricsFootnote: {
     fontSize: 11.5,
-    fontWeight: '600',
-    color: colors.text.primary,
-    letterSpacing: -0.1,
-  },
-  ticketSummaryCount: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: colors.text.primary,
-    marginTop: 1,
-  },
-  ticketSummaryChevron: {
-    marginLeft: 2,
-    opacity: 0.8,
+    fontWeight: '500',
+    color: colors.text.secondary,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#F2F4F7',
   },
 
-  /* 3.C Raise an Issue CTA */
+  /* B. Raise an Issue CTA */
   raiseIssueActionCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -606,22 +665,22 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     paddingVertical: 14,
     paddingHorizontal: 16,
-    marginTop: 0,
-    marginBottom: 16,
+    marginTop: 14,
+    marginBottom: 18,
     borderWidth: 1,
     borderColor: '#002554',
     ...Platform.select({
       ios: {
         shadowColor: '#001126',
         shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.18,
+        shadowOpacity: 0.16,
         shadowRadius: 10,
       },
       android: {
         elevation: 3,
       },
       default: {
-        boxShadow: '0 4px 12px rgba(0, 17, 38, 0.16)',
+        boxShadow: '0 4px 12px rgba(0, 17, 38, 0.14)',
       },
     }),
   },
@@ -659,29 +718,103 @@ const styles = StyleSheet.create({
     marginLeft: 8,
   },
 
-  /* 3.D Recent Service Activity */
+  /* C. Active Ticket Status */
+  sectionBlock: {
+    marginBottom: 18,
+  },
+  sectionHeading: {
+    fontSize: 15.5,
+    fontWeight: '700',
+    color: '#172033',
+    letterSpacing: -0.2,
+    marginBottom: 10,
+    paddingHorizontal: 2,
+  },
+  sectionHeadingNoMargin: {
+    fontSize: 15.5,
+    fontWeight: '700',
+    color: '#172033',
+    letterSpacing: -0.2,
+  },
+  activeStatusCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    paddingVertical: 14,
+    paddingHorizontal: 15,
+    borderWidth: 1,
+    borderColor: '#E4E7EC',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#172033',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.04,
+        shadowRadius: 8,
+      },
+      android: {
+        elevation: 1.5,
+      },
+      default: {
+        boxShadow: '0 2px 8px rgba(0, 0, 0, 0.04)',
+      },
+    }),
+  },
+  activeStatusTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginBottom: 4,
+  },
+  activeStatusTitle: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#172033',
+    letterSpacing: -0.15,
+  },
+  activeStatusMeta: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: '#667085',
+    marginBottom: 8,
+  },
+  activeStatusDesc: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: '#344054',
+    marginBottom: 8,
+  },
+  activeStatusNextStep: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#001735',
+  },
+  statusTagPill: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
+    flexShrink: 0,
+  },
+  statusTagText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+
+  /* D. Recent Service Activity */
   recentActivitySection: {
-    marginBottom: 24,
+    marginBottom: 8,
   },
   recentActivityHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 12,
+    marginBottom: 10,
     paddingHorizontal: 2,
   },
   recentActivityTitleGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-  },
-  recentActivityClockIcon: {
-    marginRight: 8,
-  },
-  recentActivityTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#172033',
-    letterSpacing: -0.2,
   },
   viewAllActionBtn: {
     flexDirection: 'row',
@@ -695,12 +828,15 @@ const styles = StyleSheet.create({
     color: '#DDA746',
     letterSpacing: -0.1,
   },
+  recentActivityList: {
+    gap: 10,
+  },
   recentTicketCard: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    paddingVertical: 14,
+    borderRadius: 16,
+    paddingVertical: 13,
     paddingHorizontal: 14,
     borderWidth: 1,
     borderColor: '#E4E7EC',
@@ -708,25 +844,16 @@ const styles = StyleSheet.create({
       ios: {
         shadowColor: '#172033',
         shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.05,
-        shadowRadius: 8,
+        shadowOpacity: 0.04,
+        shadowRadius: 6,
       },
       android: {
-        elevation: 2,
+        elevation: 1.5,
       },
       default: {
-        boxShadow: '0 2px 8px rgba(0, 0, 0, 0.04)',
+        boxShadow: '0 2px 6px rgba(0, 0, 0, 0.04)',
       },
     }),
-  },
-  recentTicketIconBadge: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: '#F1F5F9',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
   },
   recentTicketInfoCol: {
     flex: 1,
@@ -738,7 +865,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#172033',
     letterSpacing: -0.1,
-    marginBottom: 3,
+    marginBottom: 2,
   },
   recentTicketMeta: {
     fontSize: 11.5,
@@ -746,19 +873,25 @@ const styles = StyleSheet.create({
     color: '#667085',
     letterSpacing: -0.1,
   },
-  noRecentTicketsCard: {
+
+  /* Empty States */
+  emptyCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
-    paddingVertical: 20,
+    paddingVertical: 16,
     paddingHorizontal: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
     borderWidth: 1,
     borderColor: '#E4E7EC',
   },
-  noRecentTicketsText: {
-    fontSize: 13,
+  emptyCardTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#172033',
+    marginBottom: 4,
+  },
+  emptyCardSubtitle: {
+    fontSize: 12.5,
+    lineHeight: 18,
     color: '#667085',
-    fontWeight: '500',
   },
 });

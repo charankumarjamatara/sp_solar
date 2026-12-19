@@ -14,7 +14,9 @@ import {
   TicketPriority,
 } from '../../types/admin';
 import { TicketCategory, TicketStatus } from '../../types/ticket';
+import { ApiError } from '../../utils/errors';
 import { getTicketCategoryLabel, getTicketStatusLabel } from '../../utils/formatters';
+import { authService } from '../auth/authService';
 import { operationsStore } from '../shared/operationsStore';
 
 /**
@@ -55,18 +57,66 @@ class AdminService {
     operationsStore.recalculateCustomerCounts();
   }
 
+  private async requireAuthenticatedAdmin(): Promise<void> {
+    const [role, cached] = await Promise.all([
+      authService.getStoredRole(),
+      authService.getCachedAdminUser(),
+    ]);
+    if (role !== 'ADMIN' || !cached) {
+      throw new ApiError('Unauthorized: Operations Admin session required.', 403);
+    }
+  }
+
+  private notifyCustomerTicketEvent(
+    ticket: AdminTicket,
+    type: 'TECHNICIAN_ASSIGNED' | 'TICKET_RESOLVED' | 'STATUS_UPDATED',
+    title: string,
+    body: string
+  ): void {
+    if (ticket.customerId !== 'cus_1' && !ticket.customerId.startsWith('cus_demo')) {
+      return;
+    }
+    try {
+      const { notificationService } = require('../notifications/notificationService');
+      notificationService.addNotification({
+        customerId: ticket.customerId,
+        type,
+        title,
+        body,
+        ticketId: ticket.id,
+        ticketNumber: ticket.ticketNumber,
+        category: 'TICKET',
+      });
+    } catch {
+      // Ignore if notification service is unavailable
+    }
+  }
+
   async getDashboardSummary(): Promise<AdminDashboardSummary> {
     await this.simulateLatency();
+    await this.requireAuthenticatedAdmin();
     this.recalculateTechnicianLoads();
 
     const totalTickets = this.tickets.length;
+    const raisedTicketsCount = this.tickets.filter(
+      (t) => t.status === 'RAISED' && !t.technician
+    ).length;
+    const resolvedTickets = this.tickets.filter(
+      (t) => t.status === 'RESOLVED' || t.status === 'CLOSED'
+    ).length;
+    const assignedTicketsCount = this.tickets.filter(
+      (t) =>
+        t.status !== 'RESOLVED' &&
+        t.status !== 'CLOSED' &&
+        (t.status === 'ASSIGNED' ||
+          t.status === 'IN_PROGRESS' ||
+          t.status === 'AWAITING_ADMIN_REVIEW' ||
+          Boolean(t.technician))
+    ).length;
     const openPendingTickets = this.tickets.filter(
       (t) => t.status === 'RAISED' || t.status === 'ASSIGNED'
     ).length;
     const inProgressTickets = this.tickets.filter((t) => t.status === 'IN_PROGRESS').length;
-    const resolvedTickets = this.tickets.filter(
-      (t) => t.status === 'RESOLVED' || t.status === 'CLOSED'
-    ).length;
 
     const totalTechnicians = this.technicians.length;
     const availableTechnicians = this.technicians.filter(
@@ -120,6 +170,8 @@ class AdminService {
     return {
       totalTickets,
       openPendingTickets,
+      raisedTicketsCount,
+      assignedTicketsCount,
       inProgressTickets,
       resolvedTickets,
       totalTechnicians,
@@ -150,18 +202,30 @@ class AdminService {
   }
 
   async getTickets(filters?: {
-    status?: TicketStatus | 'ALL' | 'OPEN_PENDING';
+    status?: TicketStatus | 'ALL' | 'OPEN_PENDING' | 'ASSIGNED' | 'COMPLETED' | 'RAISED';
     priority?: TicketPriority | 'ALL';
     search?: string;
     technicianId?: string;
     customerId?: string;
   }): Promise<AdminTicket[]> {
     await this.simulateLatency();
+    await this.requireAuthenticatedAdmin();
     let result = [...this.tickets];
 
     if (filters?.status && filters.status !== 'ALL') {
       if (filters.status === 'OPEN_PENDING') {
         result = result.filter((t) => t.status === 'RAISED' || t.status === 'ASSIGNED');
+      } else if (filters.status === 'COMPLETED') {
+        result = result.filter(
+          (t) => t.status === 'RESOLVED' || t.status === 'CLOSED'
+        );
+      } else if (filters.status === 'ASSIGNED') {
+        result = result.filter(
+          (t) =>
+            t.status === 'ASSIGNED' ||
+            t.status === 'IN_PROGRESS' ||
+            t.status === 'AWAITING_ADMIN_REVIEW'
+        );
       } else {
         result = result.filter((t) => t.status === filters.status);
       }
@@ -198,13 +262,14 @@ class AdminService {
 
   async getTicketById(ticketId: string): Promise<AdminTicket> {
     await this.simulateLatency(150);
+    await this.requireAuthenticatedAdmin();
     const ticket = this.tickets.find(
       (t) => t.id === ticketId || t.ticketNumber.toLowerCase() === ticketId.toLowerCase()
     );
     if (!ticket) {
       throw new Error('Ticket not found');
     }
-    return { ...ticket };
+    return { ...ticket, images: [...ticket.images], updates: [...(ticket.updates || [])] };
   }
 
   async assignTicket(
@@ -213,6 +278,7 @@ class AdminService {
     note?: string
   ): Promise<AdminTicket> {
     await this.simulateLatency(250);
+    await this.requireAuthenticatedAdmin();
     const tech = this.technicians.find((t) => t.id === technicianId);
     if (!tech) {
       throw new Error('Selected technician not found');
@@ -224,6 +290,12 @@ class AdminService {
     }
 
     const existing = this.tickets[index];
+    if (existing.status === 'RESOLVED' || existing.status === 'CLOSED') {
+      throw new ApiError(
+        'Cannot assign or reassign a ticket that is already Resolved or Closed.',
+        400
+      );
+    }
     const now = new Date().toISOString();
     const isReassign = Boolean(existing.technician && existing.technician.id !== tech.id);
     const nextStatus: TicketStatus =
@@ -258,6 +330,89 @@ class AdminService {
     this.tickets[index] = updatedTicket;
     this.recalculateTechnicianLoads();
     this.recalculateCustomerCounts();
+    this.notifyCustomerTicketEvent(
+      updatedTicket,
+      'TECHNICIAN_ASSIGNED',
+      isReassign ? 'Technician Reassigned' : 'Technician Assigned',
+      `${tech.name} has been assigned to service ticket #${updatedTicket.ticketNumber}.`
+    );
+    return { ...updatedTicket };
+  }
+
+  async reviewSubmittedTicket(
+    ticketId: string,
+    decision: 'APPROVE' | 'RETURN',
+    note?: string
+  ): Promise<AdminTicket> {
+    await this.simulateLatency(220);
+    await this.requireAuthenticatedAdmin();
+    const index = this.tickets.findIndex((t) => t.id === ticketId);
+    if (index === -1) {
+      throw new Error('Ticket not found');
+    }
+
+    const existing = this.tickets[index];
+    if (existing.status !== 'AWAITING_ADMIN_REVIEW') {
+      throw new Error('Only tickets awaiting review can be approved or returned.');
+    }
+
+    const trimmedNote = note?.trim();
+    if (decision === 'RETURN' && !trimmedNote) {
+      throw new Error('Please add a note explaining what needs to be fixed.');
+    }
+
+    const now = new Date().toISOString();
+    const nextStatus: TicketStatus =
+      decision === 'APPROVE' ? 'RESOLVED' : 'IN_PROGRESS';
+
+    const updatedTicket: AdminTicket = {
+      ...existing,
+      status: nextStatus,
+      updatedAt: now,
+      resolvedAt: decision === 'APPROVE' ? now : existing.resolvedAt,
+      updates: [
+        ...(existing.updates || []),
+        {
+          id: `upd_${Date.now()}`,
+          title:
+            decision === 'APPROVE'
+              ? 'Approved & Completed'
+              : 'Returned to Technician',
+          message:
+            trimmedNote ||
+            (decision === 'APPROVE'
+              ? 'Admin reviewed the repair photos and approved completion.'
+              : 'Admin returned this job for additional repair work.'),
+          timestamp: now,
+        },
+      ],
+    };
+
+    this.tickets[index] = updatedTicket;
+    if (decision === 'APPROVE' && existing.technician?.id) {
+      const techIdx = operationsStore.technicians.findIndex(
+        (t) => t.id === existing.technician!.id
+      );
+      if (techIdx !== -1) {
+        operationsStore.technicians[techIdx] = {
+          ...operationsStore.technicians[techIdx],
+          completedJobsCount:
+            operationsStore.technicians[techIdx].completedJobsCount + 1,
+        };
+      }
+    }
+    this.recalculateTechnicianLoads();
+    this.recalculateCustomerCounts();
+
+    this.notifyCustomerTicketEvent(
+      updatedTicket,
+      decision === 'APPROVE' ? 'TICKET_RESOLVED' : 'STATUS_UPDATED',
+      decision === 'APPROVE' ? 'Ticket Resolved' : 'Repair Continuing',
+      decision === 'APPROVE'
+        ? `Your service ticket #${updatedTicket.ticketNumber} has been reviewed and resolved.`
+        : `Additional follow-up work is underway on ticket #${updatedTicket.ticketNumber}.`
+    );
+
     return { ...updatedTicket };
   }
 
@@ -267,12 +422,24 @@ class AdminService {
     note?: string
   ): Promise<AdminTicket> {
     await this.simulateLatency(220);
+    await this.requireAuthenticatedAdmin();
     const index = this.tickets.findIndex((t) => t.id === ticketId);
     if (index === -1) {
       throw new Error('Ticket not found');
     }
 
     const existing = this.tickets[index];
+    if (
+      (status === 'ASSIGNED' ||
+        status === 'IN_PROGRESS' ||
+        status === 'AWAITING_ADMIN_REVIEW') &&
+      !existing.technician
+    ) {
+      throw new ApiError(
+        'Assign a technician before moving this ticket to an active field stage.',
+        400
+      );
+    }
     const now = new Date().toISOString();
     const statusLabel = getTicketStatusLabel(status);
 
@@ -301,6 +468,12 @@ class AdminService {
     this.tickets[index] = updatedTicket;
     this.recalculateTechnicianLoads();
     this.recalculateCustomerCounts();
+    this.notifyCustomerTicketEvent(
+      updatedTicket,
+      status === 'RESOLVED' ? 'TICKET_RESOLVED' : 'STATUS_UPDATED',
+      `Status Updated: ${statusLabel}`,
+      `Ticket #${updatedTicket.ticketNumber} is now ${statusLabel}.`
+    );
     return { ...updatedTicket };
   }
 
@@ -309,6 +482,7 @@ class AdminService {
     search?: string;
   }): Promise<AdminTechnician[]> {
     await this.simulateLatency();
+    await this.requireAuthenticatedAdmin();
     this.recalculateTechnicianLoads();
 
     let result = [...this.technicians];
@@ -335,6 +509,7 @@ class AdminService {
     workReports: DailyWorkReport[];
   }> {
     await this.simulateLatency(180);
+    await this.requireAuthenticatedAdmin();
     this.recalculateTechnicianLoads();
 
     const technician = this.technicians.find((t) => t.id === technicianId);
@@ -346,9 +521,44 @@ class AdminService {
       .filter((t) => t.technician?.id === technicianId)
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
 
-    const workReports = this.workReports
+    const mergedById = new Map<string, DailyWorkReport>();
+    this.workReports
       .filter((r) => r.technicianId === technicianId)
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      .forEach((r) => {
+        mergedById.set(r.id, {
+          ...r,
+          attachments: r.attachments ? [...r.attachments] : [],
+        });
+      });
+
+    // Ensure seeded technician reports not yet in INITIAL_DAILY_WORK_REPORTS are also visible
+    operationsStore.technicianDailyReports
+      .filter((tr) => tr.technicianId === technicianId)
+      .forEach((tr) => {
+        if (!mergedById.has(tr.id)) {
+          mergedById.set(tr.id, {
+            id: tr.id,
+            technicianId: tr.technicianId,
+            technicianName: tr.technicianName,
+            date: tr.date,
+            ticketId: tr.ticketIds[0],
+            ticketNumber: tr.ticketNumbers.join(', ') || undefined,
+            location: technician.serviceZone,
+            summary: tr.workCompleted,
+            pendingWork: tr.pendingWork,
+            problemsEncountered: tr.problemsEncountered,
+            additionalNotes: tr.additionalNotes,
+            totalJobsCompleted: tr.totalJobsCompleted,
+            hoursSpent: tr.hoursSpent ?? 4.0,
+            status: tr.status,
+            attachments: tr.attachments ? [...tr.attachments] : [],
+          });
+        }
+      });
+
+    const workReports = Array.from(mergedById.values()).sort(
+      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+    );
 
     return {
       technician: { ...technician },
@@ -359,6 +569,7 @@ class AdminService {
 
   async getCustomers(search?: string): Promise<AdminCustomer[]> {
     await this.simulateLatency();
+    await this.requireAuthenticatedAdmin();
     this.recalculateCustomerCounts();
 
     let result = [...this.customers];
@@ -382,6 +593,7 @@ class AdminService {
     tickets: AdminTicket[];
   }> {
     await this.simulateLatency(180);
+    await this.requireAuthenticatedAdmin();
     this.recalculateCustomerCounts();
 
     const customer = this.customers.find((c) => c.id === customerId);
@@ -405,6 +617,7 @@ class AdminService {
     search?: string;
   }): Promise<CustomerLead[]> {
     await this.simulateLatency();
+    await this.requireAuthenticatedAdmin();
     let result = [...this.leads];
 
     if (filters?.status && filters.status !== 'ALL') {
@@ -434,11 +647,18 @@ class AdminService {
 
   async getLeadById(leadId: string): Promise<CustomerLead> {
     await this.simulateLatency(150);
-    const lead = this.leads.find((l) => l.id === leadId);
+    await this.requireAuthenticatedAdmin();
+    const lead = this.leads.find(
+      (l) => l.id === leadId || l.leadNumber.toLowerCase() === leadId.toLowerCase()
+    );
     if (!lead) {
       throw new Error('Lead not found');
     }
-    return { ...lead, activities: [...lead.activities] };
+    return {
+      ...lead,
+      activities: [...lead.activities],
+      adminFeedback: lead.adminFeedback ? [...lead.adminFeedback] : [],
+    };
   }
 
   async updateLeadStatus(
@@ -447,6 +667,7 @@ class AdminService {
     note?: string
   ): Promise<CustomerLead> {
     await this.simulateLatency(220);
+    await this.requireAuthenticatedAdmin();
     const index = this.leads.findIndex((l) => l.id === leadId);
     if (index === -1) {
       throw new Error('Lead not found');
@@ -489,11 +710,65 @@ class AdminService {
     };
 
     this.leads[index] = updatedLead;
-    return { ...updatedLead, activities: [...updatedLead.activities] };
+    return {
+      ...updatedLead,
+      activities: [...updatedLead.activities],
+      adminFeedback: updatedLead.adminFeedback ? [...updatedLead.adminFeedback] : [],
+    };
+  }
+
+  async addLeadFeedback(leadId: string, message: string): Promise<CustomerLead> {
+    await this.simulateLatency(180);
+    await this.requireAuthenticatedAdmin();
+    const trimmed = message.trim();
+    if (!trimmed) {
+      throw new Error('Feedback note cannot be empty.');
+    }
+
+    const index = this.leads.findIndex((l) => l.id === leadId);
+    if (index === -1) {
+      throw new Error('Lead not found');
+    }
+
+    const existing = this.leads[index];
+    const now = new Date().toISOString();
+
+    const updatedLead: CustomerLead = {
+      ...existing,
+      updatedAt: now,
+      adminFeedback: [
+        {
+          id: `af_${Date.now()}`,
+          message: trimmed,
+          createdAt: now,
+          adminName: 'Operations Admin',
+          isRead: false,
+        },
+        ...(existing.adminFeedback || []),
+      ],
+      activities: [
+        {
+          id: `lact_${Date.now()}`,
+          title: 'Admin Feedback Added',
+          note: trimmed,
+          timestamp: now,
+          actorName: 'Operations Admin',
+        },
+        ...existing.activities,
+      ],
+    };
+
+    this.leads[index] = updatedLead;
+    return {
+      ...updatedLead,
+      activities: [...updatedLead.activities],
+      adminFeedback: updatedLead.adminFeedback ? [...updatedLead.adminFeedback] : [],
+    };
   }
 
   async getSalespersons(): Promise<Salesperson[]> {
     await this.simulateLatency();
+    await this.requireAuthenticatedAdmin();
     return this.salespersons.map((sp) => {
       const spLeads = this.leads.filter((l) => l.salespersonId === sp.id);
       const converted = spLeads.filter((l) => l.status === 'CONVERTED').length;
@@ -502,9 +777,9 @@ class AdminService {
       ).length;
       return {
         ...sp,
-        activeLeadsCount: active || sp.activeLeadsCount,
-        convertedLeadsCount: Math.max(sp.convertedLeadsCount, converted),
-        totalLeadsCount: Math.max(sp.totalLeadsCount, spLeads.length),
+        activeLeadsCount: active,
+        convertedLeadsCount: converted,
+        totalLeadsCount: spLeads.length,
       };
     });
   }
@@ -514,6 +789,7 @@ class AdminService {
     leads: CustomerLead[];
   }> {
     await this.simulateLatency(180);
+    await this.requireAuthenticatedAdmin();
     const all = await this.getSalespersons();
     const salesperson = all.find((s) => s.id === salespersonId);
     if (!salesperson) {
@@ -529,6 +805,7 @@ class AdminService {
 
   async getReports(period: ReportPeriod): Promise<AdminReportsData> {
     await this.simulateLatency();
+    await this.requireAuthenticatedAdmin();
     this.recalculateTechnicianLoads();
 
     const total = this.tickets.length || 1;

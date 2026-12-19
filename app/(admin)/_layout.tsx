@@ -48,13 +48,14 @@ export default function AdminTabsLayout() {
               tabBarItemStyle: {
                 justifyContent: 'center',
                 alignItems: 'center',
-                paddingVertical: 2,
+                paddingVertical: 1,
               },
               tabBarLabelStyle: {
                 fontSize: 11,
                 fontWeight: '600',
-                lineHeight: 14,
-                marginTop: 2,
+                lineHeight: 16,
+                marginTop: 1,
+                paddingBottom: 2,
               },
             }}
           >

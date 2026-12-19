@@ -1,73 +1,97 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   TextInput,
-  Modal,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
+import { FieldButton } from '../../components/field';
 import { AppCard } from '../../components/ui/AppCard';
-import { AppButton } from '../../components/ui/AppButton';
 import { AppInput } from '../../components/ui/AppInput';
-import {
-  LEAD_SOURCE_OPTIONS,
-  PROPERTY_TYPE_OPTIONS,
-  SOLAR_INQUIRY_TYPES,
-} from '../../services/salesperson/mockSalespersonData';
 import { salespersonService } from '../../services/salesperson/salespersonService';
-import { CustomerLead, LeadSource, PropertyType } from '../../types/admin';
+import { PropertyType } from '../../types/admin';
 import { colors } from '../../constants/colors';
 import { borderRadius, spacing } from '../../constants/theme';
+import { fieldCardShadow, fieldLayout, fieldTypography } from '../../constants/fieldTheme';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-const getDateOffsetIso = (days: number): string =>
-  new Date(Date.now() + 1000 * 60 * 60 * 24 * days).toISOString().slice(0, 10);
+const CUSTOMER_TYPE_OPTIONS: { label: string; value: PropertyType }[] = [
+  { label: 'Residential', value: 'RESIDENTIAL' },
+  { label: 'Commercial', value: 'COMMERCIAL' },
+];
+
+const isValidIndianMobile = (rawPhone: string): boolean => {
+  const digits = rawPhone.replace(/\D/g, '');
+  let local = '';
+  if (digits.length === 10) {
+    local = digits;
+  } else if (digits.length === 11 && digits.startsWith('0')) {
+    local = digits.slice(1);
+  } else if (digits.length === 12 && digits.startsWith('91')) {
+    local = digits.slice(2);
+  } else if (digits.length === 13 && digits.startsWith('091')) {
+    local = digits.slice(3);
+  } else {
+    return false;
+  }
+  return /^[6-9]\d{9}$/.test(local);
+};
 
 export default function SalespersonAddLeadScreen() {
   const router = useRouter();
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const submittingLockRef = useRef(false);
 
-  // Customer Information
+  // Section A: Customer Details
   const [customerName, setCustomerName] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [email, setEmail] = useState('');
   const [address, setAddress] = useState('');
 
-  // Solar Requirement
-  const [inquiryType, setInquiryType] = useState(SOLAR_INQUIRY_TYPES[0]);
+  // Section B: Solar Requirement
+  const [customerType, setCustomerType] = useState<PropertyType>('RESIDENTIAL');
   const [capacityText, setCapacityText] = useState('');
-  const [propertyType, setPropertyType] = useState<PropertyType>('RESIDENTIAL');
-  const [requirements, setRequirements] = useState('');
-  const [additionalNotes, setAdditionalNotes] = useState('');
-
-  // Lead Information
-  const [source, setSource] = useState<LeadSource>('FIELD_VISIT');
-  const [nextFollowUpDate, setNextFollowUpDate] = useState(getDateOffsetIso(2));
-  const [additionalRemarks, setAdditionalRemarks] = useState('');
+  const [notes, setNotes] = useState('');
 
   // Validation & submission state
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [generalError, setGeneralError] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [createdLead, setCreatedLead] = useState<CustomerLead | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+      }
+    };
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      setSuccessMessage(null);
+      return () => {
+        if (redirectTimerRef.current) {
+          clearTimeout(redirectTimerRef.current);
+          redirectTimerRef.current = null;
+        }
+      };
+    }, [])
+  );
 
   const resetForm = () => {
     setCustomerName('');
     setPhoneNumber('');
     setEmail('');
     setAddress('');
-    setInquiryType(SOLAR_INQUIRY_TYPES[0]);
+    setCustomerType('RESIDENTIAL');
     setCapacityText('');
-    setPropertyType('RESIDENTIAL');
-    setRequirements('');
-    setAdditionalNotes('');
-    setSource('FIELD_VISIT');
-    setNextFollowUpDate(getDateOffsetIso(2));
-    setAdditionalRemarks('');
+    setNotes('');
     setFieldErrors({});
     setGeneralError(null);
   };
@@ -81,19 +105,20 @@ export default function SalespersonAddLeadScreen() {
       });
     }
     if (generalError) setGeneralError(null);
+    if (successMessage) setSuccessMessage(null);
   };
 
   const validate = (): boolean => {
     const errors: Record<string, string> = {};
+
     if (!customerName.trim()) {
-      errors.customerName = 'Customer full name is required.';
+      errors.customerName = 'Customer name is required.';
     }
 
-    const digits = phoneNumber.replace(/\D/g, '');
     if (!phoneNumber.trim()) {
-      errors.phoneNumber = 'Mobile number is required.';
-    } else if (digits.length < 10 || digits.length > 13) {
-      errors.phoneNumber = 'Enter a valid 10-digit mobile number.';
+      errors.phoneNumber = 'Phone number is required.';
+    } else if (!isValidIndianMobile(phoneNumber)) {
+      errors.phoneNumber = 'Enter a valid 10-digit Indian mobile number.';
     }
 
     if (email.trim() && !EMAIL_REGEX.test(email.trim())) {
@@ -101,17 +126,13 @@ export default function SalespersonAddLeadScreen() {
     }
 
     if (!address.trim()) {
-      errors.address = 'Location / service address is required.';
-    }
-
-    if (!requirements.trim()) {
-      errors.requirements = "Describe the customer's solar requirements.";
+      errors.address = 'Location / address is required.';
     }
 
     if (capacityText.trim()) {
-      const cap = parseFloat(capacityText);
+      const cap = parseFloat(capacityText.trim());
       if (isNaN(cap) || cap <= 0) {
-        errors.capacityText = 'Estimated capacity must be a positive number.';
+        errors.capacityText = 'System capacity must be a positive number.';
       }
     }
 
@@ -120,12 +141,25 @@ export default function SalespersonAddLeadScreen() {
   };
 
   const handleSubmit = async () => {
-    if (isSubmitting) return;
+    if (submittingLockRef.current || isSubmitting) return;
     setGeneralError(null);
+    setSuccessMessage(null);
+
     if (!validate()) return;
 
-    const parsedCap = capacityText.trim() ? parseFloat(capacityText) : undefined;
+    const parsedCap = capacityText.trim()
+      ? parseFloat(capacityText.trim())
+      : undefined;
+    const typeLabel = customerType === 'COMMERCIAL' ? 'Commercial' : 'Residential';
+    const inquiryType =
+      customerType === 'COMMERCIAL'
+        ? 'Commercial Net-Metering'
+        : 'Grid-Tie Rooftop';
+    const resolvedNotes =
+      notes.trim() ||
+      `${typeLabel} solar enquiry${parsedCap ? ` (${parsedCap} kW)` : ''}.`;
 
+    submittingLockRef.current = true;
     setIsSubmitting(true);
     try {
       const created = await salespersonService.createLead({
@@ -135,20 +169,31 @@ export default function SalespersonAddLeadScreen() {
         address: address.trim(),
         inquiryType,
         estimatedCapacityKw: parsedCap,
-        propertyType,
-        requirements: requirements.trim(),
-        additionalNotes: additionalNotes.trim() || undefined,
-        source,
-        nextFollowUpDate: nextFollowUpDate.trim() || undefined,
-        additionalRemarks: additionalRemarks.trim() || undefined,
+        propertyType: customerType,
+        requirements: resolvedNotes,
+        source: 'FIELD_VISIT',
       });
-      setCreatedLead(created);
+
       resetForm();
+      setSuccessMessage(`Lead ${created.leadNumber} saved successfully.`);
+
+      redirectTimerRef.current = setTimeout(() => {
+        router.push(`/(salesperson)/leads/${created.id}` as any);
+      }, 300);
     } catch (err) {
-      setGeneralError(
-        err instanceof Error ? err.message : 'Unable to submit customer lead.'
-      );
+      const message =
+        err instanceof Error ? err.message : 'Unable to save customer lead.';
+      setGeneralError(message);
+
+      if (
+        message.toLowerCase().includes('mobile') ||
+        message.toLowerCase().includes('phone') ||
+        message.toLowerCase().includes('already exists')
+      ) {
+        setFieldErrors((prev) => ({ ...prev, phoneNumber: message }));
+      }
     } finally {
+      submittingLockRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -156,9 +201,9 @@ export default function SalespersonAddLeadScreen() {
   return (
     <ScreenWrapper scrollable contentContainerStyle={styles.scrollContent}>
       <View style={styles.headerBlock}>
-        <Text style={styles.pageTitle}>Add Customer Lead</Text>
+        <Text style={styles.pageTitle}>Add Lead</Text>
         <Text style={styles.pageSubtitle}>
-          Submit a new solar sales lead for tracking and Admin visibility.
+          Enter customer details to create a new enquiry
         </Text>
       </View>
 
@@ -169,15 +214,19 @@ export default function SalespersonAddLeadScreen() {
         </View>
       ) : null}
 
-      {/* 1. Customer Information */}
-      <AppCard variant="elevated" style={styles.sectionCard}>
-        <View style={styles.sectionHeader}>
-          <Ionicons name="person-outline" size={16} color={colors.navy[800]} />
-          <Text style={styles.sectionTitle}>Customer Information</Text>
+      {successMessage ? (
+        <View style={styles.successBanner} accessibilityRole="alert">
+          <Ionicons name="checkmark-circle-outline" size={18} color="#027A48" />
+          <Text style={styles.successBannerText}>{successMessage}</Text>
         </View>
+      ) : null}
+
+      {/* Section A: Customer Details */}
+      <AppCard variant="elevated" style={styles.sectionCard}>
+        <Text style={styles.sectionTitle}>Customer Details</Text>
 
         <AppInput
-          label="Customer Full Name *"
+          label="Customer Name *"
           placeholder="e.g., Siddharth Hegde"
           value={customerName}
           onChangeText={(v) => {
@@ -185,11 +234,15 @@ export default function SalespersonAddLeadScreen() {
             clearFieldError('customerName');
           }}
           error={fieldErrors.customerName}
+          autoCapitalize="words"
+          returnKeyType="next"
+          editable={!isSubmitting}
+          inputStyle={styles.inputText}
         />
 
         <AppInput
-          label="Mobile Number *"
-          placeholder="e.g., +91 98441 77234"
+          label="Phone Number *"
+          placeholder="e.g., 9844177234"
           keyboardType="phone-pad"
           value={phoneNumber}
           onChangeText={(v) => {
@@ -197,19 +250,26 @@ export default function SalespersonAddLeadScreen() {
             clearFieldError('phoneNumber');
           }}
           error={fieldErrors.phoneNumber}
+          returnKeyType="next"
+          editable={!isSubmitting}
+          inputStyle={styles.inputText}
         />
 
         <AppInput
-          label="Email Address (Optional)"
+          label="Email (Optional)"
           placeholder="e.g., customer@example.com"
           keyboardType="email-address"
           autoCapitalize="none"
+          autoCorrect={false}
           value={email}
           onChangeText={(v) => {
             setEmail(v);
             clearFieldError('email');
           }}
           error={fieldErrors.email}
+          returnKeyType="next"
+          editable={!isSubmitting}
+          inputStyle={styles.inputText}
         />
 
         <AppInput
@@ -221,57 +281,37 @@ export default function SalespersonAddLeadScreen() {
             clearFieldError('address');
           }}
           error={fieldErrors.address}
-          containerStyle={{ marginBottom: 0 }}
+          returnKeyType="next"
+          editable={!isSubmitting}
+          containerStyle={styles.lastFieldContainer}
+          inputStyle={styles.inputText}
         />
       </AppCard>
 
-      {/* 2. Solar Requirement */}
+      {/* Section B: Solar Requirement */}
       <AppCard variant="elevated" style={styles.sectionCard}>
-        <View style={styles.sectionHeader}>
-          <Ionicons name="sunny-outline" size={16} color={colors.navy[800]} />
-          <Text style={styles.sectionTitle}>Solar Requirement</Text>
-        </View>
+        <Text style={styles.sectionTitle}>Solar Requirement</Text>
 
-        <Text style={styles.fieldLabel}>Type of Inquiry *</Text>
-        <View style={styles.chipsWrap}>
-          {SOLAR_INQUIRY_TYPES.map((item) => {
-            const active = inquiryType === item;
-            return (
-              <TouchableOpacity
-                key={item}
-                style={[styles.choiceChip, active && styles.choiceChipActive]}
-                onPress={() => setInquiryType(item)}
-                activeOpacity={0.75}
-              >
-                <Text
-                  style={[
-                    styles.choiceChipText,
-                    active && styles.choiceChipTextActive,
-                  ]}
-                >
-                  {item}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-
-        <Text style={styles.fieldLabel}>Property Type (Optional)</Text>
-        <View style={styles.chipsWrap}>
-          {PROPERTY_TYPE_OPTIONS.map((opt) => {
-            const active = propertyType === opt.value;
+        <Text style={styles.fieldLabel}>Customer Type</Text>
+        <View style={styles.segmentedRow}>
+          {CUSTOMER_TYPE_OPTIONS.map((opt) => {
+            const active = customerType === opt.value;
             return (
               <TouchableOpacity
                 key={opt.value}
-                style={[styles.choiceChip, active && styles.choiceChipActive]}
-                onPress={() => setPropertyType(opt.value)}
+                style={[styles.segmentBtn, active && styles.segmentBtnActive]}
+                onPress={() => setCustomerType(opt.value)}
+                disabled={isSubmitting}
                 activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
               >
                 <Text
                   style={[
-                    styles.choiceChipText,
-                    active && styles.choiceChipTextActive,
+                    styles.segmentText,
+                    active && styles.segmentTextActive,
                   ]}
+                  numberOfLines={1}
                 >
                   {opt.label}
                 </Text>
@@ -281,8 +321,8 @@ export default function SalespersonAddLeadScreen() {
         </View>
 
         <AppInput
-          label="Estimated Solar Capacity (kW, Optional)"
-          placeholder="e.g., 8.0"
+          label="System Capacity (kW, Optional)"
+          placeholder="e.g., 5.0"
           keyboardType="decimal-pad"
           value={capacityText}
           onChangeText={(v) => {
@@ -290,199 +330,66 @@ export default function SalespersonAddLeadScreen() {
             clearFieldError('capacityText');
           }}
           error={fieldErrors.capacityText}
+          returnKeyType="next"
+          editable={!isSubmitting}
+          inputStyle={styles.inputText}
         />
 
-        <Text style={styles.fieldLabel}>Customer Requirements *</Text>
+        <Text style={styles.fieldLabel}>Requirement / Notes (Optional)</Text>
         <TextInput
-          style={[
-            styles.multilineBox,
-            Boolean(fieldErrors.requirements) && styles.multilineError,
-          ]}
-          placeholder="Roof size, monthly electricity bill, backup preference, net-metering needs..."
+          style={styles.multilineBox}
+          placeholder="Roof details, power backup, or enquiry notes..."
           placeholderTextColor={colors.text.muted}
-          value={requirements}
+          value={notes}
           onChangeText={(v) => {
-            setRequirements(v);
-            clearFieldError('requirements');
+            setNotes(v);
+            if (generalError) setGeneralError(null);
           }}
           multiline
           textAlignVertical="top"
-        />
-        {fieldErrors.requirements ? (
-          <Text style={styles.inlineError}>{fieldErrors.requirements}</Text>
-        ) : null}
-
-        <Text style={styles.fieldLabel}>Additional Notes (Optional)</Text>
-        <TextInput
-          style={[styles.multilineBox, styles.multilineSmall]}
-          placeholder="Shading observations, preferred installation window..."
-          placeholderTextColor={colors.text.muted}
-          value={additionalNotes}
-          onChangeText={setAdditionalNotes}
-          multiline
-          textAlignVertical="top"
+          returnKeyType="done"
+          editable={!isSubmitting}
         />
       </AppCard>
 
-      {/* 3. Lead Information */}
-      <AppCard variant="elevated" style={styles.sectionCard}>
-        <View style={styles.sectionHeader}>
-          <Ionicons name="briefcase-outline" size={16} color={colors.navy[800]} />
-          <Text style={styles.sectionTitle}>Lead Information</Text>
-        </View>
-
-        <Text style={styles.fieldLabel}>Lead Source *</Text>
-        <View style={styles.chipsWrap}>
-          {LEAD_SOURCE_OPTIONS.map((opt) => {
-            const active = source === opt.value;
-            return (
-              <TouchableOpacity
-                key={opt.value}
-                style={[styles.choiceChip, active && styles.choiceChipActive]}
-                onPress={() => setSource(opt.value)}
-                activeOpacity={0.75}
-              >
-                <Text
-                  style={[
-                    styles.choiceChipText,
-                    active && styles.choiceChipTextActive,
-                  ]}
-                >
-                  {opt.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-
-        <AppInput
-          label="Follow-Up Date (Optional, YYYY-MM-DD)"
-          placeholder="YYYY-MM-DD"
-          value={nextFollowUpDate}
-          onChangeText={setNextFollowUpDate}
-          containerStyle={{ marginBottom: spacing.xs }}
-        />
-
-        <View style={styles.dateQuickRow}>
-          {[
-            { label: 'Today', days: 0 },
-            { label: '+2 Days', days: 2 },
-            { label: '+1 Week', days: 7 },
-          ].map((preset) => (
-            <TouchableOpacity
-              key={preset.label}
-              style={styles.datePresetBtn}
-              onPress={() => setNextFollowUpDate(getDateOffsetIso(preset.days))}
-            >
-              <Text style={styles.datePresetText}>{preset.label}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        <Text style={styles.fieldLabel}>Additional Remarks (Optional)</Text>
-        <TextInput
-          style={[styles.multilineBox, styles.multilineSmall]}
-          placeholder="Any special commercial or coordination notes..."
-          placeholderTextColor={colors.text.muted}
-          value={additionalRemarks}
-          onChangeText={setAdditionalRemarks}
-          multiline
-          textAlignVertical="top"
-        />
-      </AppCard>
-
-      <AppButton
-        title="Submit Customer Lead"
-        variant="primary"
-        size="lg"
+      <FieldButton
+        title="Save Lead"
+        variant="navy"
         onPress={handleSubmit}
         isLoading={isSubmitting}
         disabled={isSubmitting}
-        fullWidth
       />
-
-      <Text style={styles.mockNote}>
-        Submitted leads are stored in the shared session store and become immediately visible in the Operations Admin panel.
-      </Text>
-
-      {/* Confirmation Modal */}
-      <Modal
-        visible={Boolean(createdLead)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setCreatedLead(null)}
-      >
-        <View style={styles.modalBackdrop}>
-          <AppCard variant="elevated" style={styles.modalCard}>
-            <View style={styles.successCircle}>
-              <Ionicons
-                name="checkmark"
-                size={28}
-                color={colors.feedback.success}
-              />
-            </View>
-            <Text style={styles.modalTitle}>Lead Submitted</Text>
-            <Text style={styles.modalLeadId}>{createdLead?.leadNumber}</Text>
-            <Text style={styles.modalBody}>
-              Lead for {createdLead?.customerName} has been logged and shared with Operations Admin.
-            </Text>
-            <View style={styles.modalActions}>
-              <AppButton
-                title="View Lead"
-                variant="outline"
-                onPress={() => {
-                  const leadId = createdLead?.id;
-                  setCreatedLead(null);
-                  if (leadId) {
-                    router.push(`/(salesperson)/leads/${leadId}` as any);
-                  }
-                }}
-                style={{ flex: 1 }}
-              />
-              <AppButton
-                title="My Leads"
-                variant="primary"
-                onPress={() => {
-                  setCreatedLead(null);
-                  router.push('/(salesperson)/leads' as any);
-                }}
-                style={{ flex: 1 }}
-              />
-            </View>
-          </AppCard>
-        </View>
-      </Modal>
     </ScreenWrapper>
   );
 }
 
 const styles = StyleSheet.create({
   scrollContent: {
-    paddingBottom: spacing['4xl'],
+    paddingHorizontal: fieldLayout.screenPadding,
+    paddingTop: spacing.sm,
+    paddingBottom: 40,
+    backgroundColor: colors.background,
   },
   headerBlock: {
+    marginTop: spacing.xxs,
     marginBottom: spacing.md,
   },
   pageTitle: {
-    fontSize: 21,
-    fontWeight: '700',
-    color: colors.navy[800],
-    letterSpacing: -0.3,
+    ...fieldTypography.pageTitle,
   },
   pageSubtitle: {
-    fontSize: 12.5,
-    color: colors.text.secondary,
+    ...fieldTypography.pageSubtitle,
     marginTop: 2,
   },
   errorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs,
-    backgroundColor: '#FEF3F2',
+    gap: 8,
+    backgroundColor: colors.feedback.errorBg,
     borderWidth: 1,
-    borderColor: '#FECDCA',
+    borderColor: colors.feedback.errorBorder,
     borderRadius: borderRadius.medium,
-    padding: spacing.sm + 2,
+    padding: 12,
     marginBottom: spacing.md,
   },
   errorBannerText: {
@@ -490,54 +397,78 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '600',
     color: '#B42318',
+    lineHeight: 18,
   },
-  sectionCard: {
-    padding: spacing.md,
-    borderRadius: borderRadius.large,
-    marginBottom: spacing.md,
-  },
-  sectionHeader: {
+  successBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs + 2,
+    gap: 8,
+    backgroundColor: colors.feedback.successBg,
+    borderWidth: 1,
+    borderColor: colors.feedback.successBorder,
+    borderRadius: borderRadius.medium,
+    padding: 12,
     marginBottom: spacing.md,
   },
-  sectionTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: colors.navy[800],
-  },
-  fieldLabel: {
-    fontSize: 13,
+  successBannerText: {
+    flex: 1,
+    fontSize: 12.5,
     fontWeight: '600',
-    color: colors.text.primary,
-    marginBottom: 6,
-    marginTop: spacing.xs,
+    color: '#027A48',
+    lineHeight: 18,
   },
-  chipsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
-    marginBottom: spacing.sm,
-  },
-  choiceChip: {
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: borderRadius.pill,
+  sectionCard: {
+    marginBottom: spacing.md,
+    borderRadius: fieldLayout.cardRadius,
+    padding: fieldLayout.cardPadding,
     borderWidth: 1,
     borderColor: colors.border.default,
     backgroundColor: colors.surface,
+    ...fieldCardShadow,
   },
-  choiceChipActive: {
+  sectionTitle: {
+    ...fieldTypography.sectionTitle,
+    color: colors.navy[800],
+    marginBottom: spacing.sm + 4,
+  },
+  inputText: {
+    fontSize: 14,
+  },
+  lastFieldContainer: {
+    marginBottom: 0,
+  },
+  fieldLabel: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: colors.text.primary,
+    marginBottom: 6,
+  },
+  segmentedRow: {
+    flexDirection: 'row',
+    gap: spacing.xs + 2,
+    marginBottom: spacing.md,
+  },
+  segmentBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: borderRadius.medium,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+  },
+  segmentBtnActive: {
     backgroundColor: colors.navy[800],
     borderColor: colors.navy[800],
   },
-  choiceChipText: {
-    fontSize: 12,
+  segmentText: {
+    fontSize: 13.5,
     fontWeight: '600',
     color: colors.text.secondary,
   },
-  choiceChipTextActive: {
+  segmentTextActive: {
     color: colors.white,
     fontWeight: '700',
   },
@@ -546,94 +477,11 @@ const styles = StyleSheet.create({
     borderColor: colors.border.default,
     borderRadius: borderRadius.medium,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+    paddingVertical: spacing.sm + 2,
     minHeight: 88,
     fontSize: 14,
     color: colors.text.primary,
     backgroundColor: colors.surface,
-    marginBottom: spacing.xs,
-  },
-  multilineSmall: {
-    minHeight: 68,
-  },
-  multilineError: {
-    borderColor: colors.feedback.error,
-  },
-  inlineError: {
-    fontSize: 12,
-    color: colors.feedback.error,
-    marginBottom: spacing.xs,
-  },
-  dateQuickRow: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-    marginBottom: spacing.sm,
-  },
-  datePresetBtn: {
-    backgroundColor: colors.navy[50],
-    borderWidth: 1,
-    borderColor: colors.navy[200],
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: borderRadius.pill,
-  },
-  datePresetText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.navy[800],
-  },
-  mockNote: {
-    fontSize: 11.5,
-    color: colors.text.muted,
-    textAlign: 'center',
-    marginTop: spacing.sm,
-    lineHeight: 16,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: colors.overlay,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: spacing.xl,
-  },
-  modalCard: {
-    width: '100%',
-    maxWidth: 380,
-    padding: spacing.xl,
-    borderRadius: borderRadius.extraLarge,
-    alignItems: 'center',
-  },
-  successCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: colors.feedback.successBg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing.sm + 2,
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: colors.navy[800],
-  },
-  modalLeadId: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: colors.gold[700],
-    marginTop: 2,
-    marginBottom: 8,
-  },
-  modalBody: {
-    fontSize: 13,
-    color: colors.text.secondary,
-    textAlign: 'center',
-    lineHeight: 19,
-    marginBottom: spacing.lg,
-  },
-  modalActions: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    width: '100%',
+    marginBottom: 0,
   },
 });

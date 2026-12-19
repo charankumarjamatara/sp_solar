@@ -4,12 +4,10 @@ import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../../constants/colors';
-import { useNotifications } from '../../hooks/useNotifications';
 import { CustomerGlobalHeader } from '../../components/ui/CustomerGlobalHeader';
 import { RoleGuard } from '../../components/common/RoleGuard';
 
 export default function CustomerTabsLayout() {
-  const { unreadCount } = useNotifications();
   const insets = useSafeAreaInsets();
 
   // Ensure safe area padding on Android/iOS native navigation bars while maintaining balanced web spacing
@@ -104,15 +102,6 @@ export default function CustomerTabsLayout() {
             options={{
               title: 'Alerts',
               tabBarLabel: 'Alerts',
-              tabBarBadge: unreadCount > 0 ? unreadCount : undefined,
-              tabBarBadgeStyle: {
-                backgroundColor: colors.feedback.error,
-                fontSize: 10,
-                lineHeight: 12,
-                minWidth: 16,
-                height: 16,
-                color: colors.white,
-              },
               tabBarIcon: ({ color, focused }) => (
                 <Ionicons
                   name={focused ? 'notifications' : 'notifications-outline'}

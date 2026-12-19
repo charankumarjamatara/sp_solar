@@ -139,12 +139,10 @@ export default function RaiseIssueScreen() {
       const fullDescription = `${title.trim()}\n\n${description.trim()}`;
       const ticket = await ticketService.createTicket({
         category: selectedCategoryItem!.category,
+        categoryLabel: selectedCategoryItem!.label,
         description: fullDescription,
         imageUris: images.map((img) => img.uri),
       });
-
-      // Preserve custom category label for display
-      ticket.categoryLabel = selectedCategoryItem!.label;
 
       setCreatedTicket(ticket);
       setViewState('SUCCESS');

@@ -28,6 +28,28 @@ export const ALLOWED_LEAD_TRANSITIONS: Record<LeadStatus, LeadStatus[]> = {
   REJECTED: [],
 };
 
+const isValidIsoCalendarDate = (trimmed: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return false;
+  const [yStr, mStr, dStr] = trimmed.split('-');
+  const year = Number(yStr);
+  const month = Number(mStr);
+  const day = Number(dStr);
+  const parsed = new Date(year, month - 1, day);
+  return (
+    parsed.getFullYear() === year &&
+    parsed.getMonth() === month - 1 &&
+    parsed.getDate() === day
+  );
+};
+
+const getLocalTodayIso = (): string => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
 const normalizePhoneDigits = (phone: string): string =>
   phone.replace(/\D/g, '').slice(-10);
 
@@ -262,7 +284,11 @@ class SalespersonService {
     }
 
     const now = new Date().toISOString();
-    const numericSuffix = 410 + operationsStore.leads.length + Math.floor(Math.random() * 40);
+    const maxLeadNum = operationsStore.leads.reduce((max, l) => {
+      const m = l.leadNumber.match(/\d+/);
+      return m ? Math.max(max, Number(m[0])) : max;
+    }, 409);
+    const numericSuffix = maxLeadNum + 1;
     const capacityKw = payload.estimatedCapacityKw && payload.estimatedCapacityKw > 0
       ? payload.estimatedCapacityKw
       : 5.0;
@@ -365,8 +391,25 @@ class SalespersonService {
       throw new ApiError('Follow-up note cannot be empty.', 400);
     }
 
+    const rawNextDate = payload.nextFollowUpDate?.trim() || '';
+    if (rawNextDate) {
+      if (!isValidIsoCalendarDate(rawNextDate)) {
+        throw new ApiError('Enter follow-up date in valid YYYY-MM-DD format.', 400);
+      }
+      if (rawNextDate < getLocalTodayIso()) {
+        throw new ApiError('Follow-up date cannot be in the past.', 400);
+      }
+    }
+
     const idx = operationsStore.leads.findIndex((l) => l.id === payload.leadId);
     const existing = this.assertLeadOwnership(operationsStore.leads[idx], salesperson.id);
+
+    if (['CONVERTED', 'LOST', 'REJECTED'].includes(existing.status)) {
+      throw new ApiError(
+        `Follow-ups cannot be added to a ${existing.status.toLowerCase()} lead.`,
+        400
+      );
+    }
 
     const now = new Date().toISOString();
     const interactionLabel = payload.interactionType

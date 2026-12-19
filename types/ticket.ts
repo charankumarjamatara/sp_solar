@@ -75,6 +75,7 @@ export interface Ticket {
 export interface CreateTicketPayload {
   installationId?: string;
   category: TicketCategory;
+  categoryLabel?: string;
   description: string;
   imageUris?: string[];
 }

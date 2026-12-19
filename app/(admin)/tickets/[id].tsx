@@ -13,6 +13,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { ScreenWrapper } from '../../../components/common/ScreenWrapper';
+import { OperationalSubHeader } from '../../../components/common/OperationalDashboard';
 import { AppCard } from '../../../components/ui/AppCard';
 import { AppButton } from '../../../components/ui/AppButton';
 import { AppAvatar } from '../../../components/ui/AppAvatar';
@@ -60,8 +61,10 @@ export default function AdminTicketDetailScreen() {
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [selectedTechId, setSelectedTechId] = useState<string>('');
   const [assignNote, setAssignNote] = useState('');
+  const [reviewNote, setReviewNote] = useState('');
   const [isUpdating, setIsUpdating] = useState(false);
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
 
   const loadData = useCallback(
@@ -122,6 +125,7 @@ export default function AdminTicketDetailScreen() {
 
   const handleAssignSubmit = async () => {
     if (!ticket || !selectedTechId) return;
+    setActionError(null);
     setIsUpdating(true);
     try {
       const updated = await adminService.assignTicket(
@@ -135,7 +139,41 @@ export default function AdminTicketDetailScreen() {
       setShowAssignModal(false);
       setAssignNote('');
       setFeedbackBanner(
-        `Assigned to ${updated.technician?.name || 'technician'} (in-memory session)`
+        `Assigned to ${updated.technician?.name || 'technician'} (this session)`
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to assign technician'
+      );
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
+  const handleReviewDecision = async (decision: 'APPROVE' | 'RETURN') => {
+    if (!ticket || isUpdating) return;
+    setActionError(null);
+    if (decision === 'RETURN' && !reviewNote.trim()) {
+      setActionError('Please enter a note explaining what needs to be fixed.');
+      return;
+    }
+    setIsUpdating(true);
+    try {
+      const updated = await adminService.reviewSubmittedTicket(
+        ticket.id,
+        decision,
+        reviewNote
+      );
+      setTicket(updated);
+      setReviewNote('');
+      setFeedbackBanner(
+        decision === 'APPROVE'
+          ? 'Work approved and ticket marked Resolved.'
+          : 'Ticket returned to technician for follow-up work.'
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to submit review decision'
       );
     } finally {
       setIsUpdating(false);
@@ -144,12 +182,17 @@ export default function AdminTicketDetailScreen() {
 
   const handleStatusChange = async (nextStatus: TicketStatus) => {
     if (!ticket || ticket.status === nextStatus || isUpdating) return;
+    setActionError(null);
     setIsUpdating(true);
     try {
       const updated = await adminService.updateTicketStatus(ticket.id, nextStatus);
       setTicket(updated);
       setFeedbackBanner(
-        `Ticket status updated to ${getTicketStatusLabel(nextStatus)} (in-memory session)`
+        `Status updated to ${getTicketStatusLabel(nextStatus)} (this session)`
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to update ticket status'
       );
     } finally {
       setIsUpdating(false);
@@ -194,26 +237,17 @@ export default function AdminTicketDetailScreen() {
       contentContainerStyle={styles.scrollContent}
     >
       {/* Top Subheader */}
-      <View style={styles.topHeader}>
-        <TouchableOpacity
-          style={styles.backBtn}
-          onPress={() => router.back()}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-        >
-          <Ionicons name="arrow-back" size={20} color={colors.navy[800]} />
-        </TouchableOpacity>
-
-        <View style={styles.headerCenter}>
-          <Text style={styles.headerEyebrow}>Ticket Details</Text>
-          <Text style={styles.headerTicketNo}>#{ticket.ticketNumber}</Text>
-        </View>
-
-        <View style={styles.headerPills}>
-          <AdminTokenPill token={priorityMeta} size="sm" />
-          <StatusPill status={ticket.status} size="sm" />
-        </View>
-      </View>
+      <OperationalSubHeader
+        eyebrow="Ticket Details"
+        title={`#${ticket.ticketNumber}`}
+        onBack={() => router.back()}
+        rightContent={
+          <View style={styles.headerPills}>
+            <AdminTokenPill token={priorityMeta} size="sm" />
+            <StatusPill status={ticket.status} size="sm" />
+          </View>
+        }
+      />
 
       <View style={styles.body}>
         {feedbackBanner ? (
@@ -224,6 +258,53 @@ export default function AdminTicketDetailScreen() {
               <Ionicons name="close" size={16} color={colors.text.secondary} />
             </TouchableOpacity>
           </View>
+        ) : null}
+
+        {actionError ? (
+          <View style={styles.errorBanner}>
+            <Ionicons name="alert-circle" size={16} color={colors.feedback.error} />
+            <Text style={styles.errorBannerText}>{actionError}</Text>
+            <TouchableOpacity onPress={() => setActionError(null)}>
+              <Ionicons name="close" size={16} color={colors.text.secondary} />
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
+        {/* Review Submitted Work Card when technician submits for Admin Review */}
+        {ticket.status === 'AWAITING_ADMIN_REVIEW' ? (
+          <AppCard variant="elevated" style={[styles.card, styles.reviewCard]}>
+            <Text style={styles.sectionTitle}>Review Technician Work</Text>
+            <Text style={styles.reviewHelpText}>
+              Check the repair photos and notes below, then approve to complete this ticket or return it for fixes.
+            </Text>
+            <TextInput
+              style={styles.reviewNoteInput}
+              placeholder="Review note (required if returning work)..."
+              placeholderTextColor={colors.text.muted}
+              value={reviewNote}
+              onChangeText={setReviewNote}
+              multiline
+            />
+            <View style={styles.reviewBtnRow}>
+              <AppButton
+                title="Return to Tech"
+                variant="outline"
+                size="md"
+                onPress={() => handleReviewDecision('RETURN')}
+                disabled={isUpdating}
+                style={{ flex: 1 }}
+              />
+              <AppButton
+                title="Approve & Complete"
+                variant="primary"
+                size="md"
+                onPress={() => handleReviewDecision('APPROVE')}
+                isLoading={isUpdating}
+                disabled={isUpdating}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </AppCard>
         ) : null}
 
         {/* 1. Issue & Installation Overview */}
@@ -735,6 +816,49 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: '#027A48',
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    backgroundColor: colors.feedback.errorBg,
+    borderWidth: 1,
+    borderColor: colors.feedback.errorBorder,
+    borderRadius: borderRadius.medium,
+    padding: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  errorBannerText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#B42318',
+  },
+  reviewCard: {
+    borderWidth: 1.5,
+    borderColor: '#D9D6FE',
+  },
+  reviewHelpText: {
+    fontSize: 12.5,
+    color: colors.text.secondary,
+    lineHeight: 18,
+    marginBottom: spacing.sm,
+  },
+  reviewNoteInput: {
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    borderRadius: borderRadius.medium,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: spacing.xs + 2,
+    fontSize: 13,
+    color: colors.text.primary,
+    minHeight: 56,
+    marginBottom: spacing.sm,
+    textAlignVertical: 'top',
+  },
+  reviewBtnRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
   },
   card: {
     marginBottom: spacing.md,

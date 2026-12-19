@@ -1,6 +1,6 @@
 import React from 'react';
 import { Platform, View, StyleSheet } from 'react-native';
-import { Tabs } from 'expo-router';
+import { Tabs, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../../constants/colors';
@@ -9,6 +9,7 @@ import { SalespersonGlobalHeader } from '../../components/salesperson/Salesperso
 
 export default function SalespersonTabsLayout() {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const bottomPadding = Math.max(insets.bottom, Platform.OS === 'web' ? 8 : 6);
   const tabHeight = (Platform.OS === 'web' ? 62 : 58) + bottomPadding;
 
@@ -48,13 +49,14 @@ export default function SalespersonTabsLayout() {
               tabBarItemStyle: {
                 justifyContent: 'center',
                 alignItems: 'center',
-                paddingVertical: 2,
+                paddingVertical: 1,
               },
               tabBarLabelStyle: {
                 fontSize: 11,
                 fontWeight: '600',
-                lineHeight: 14,
-                marginTop: 2,
+                lineHeight: 16,
+                marginTop: 1,
+                paddingBottom: 2,
               },
             }}
           >
@@ -66,7 +68,7 @@ export default function SalespersonTabsLayout() {
                 tabBarIcon: ({ color, focused }) => (
                   <Ionicons
                     name={focused ? 'home' : 'home-outline'}
-                    size={21}
+                    size={22}
                     color={focused ? colors.navy[800] : color}
                   />
                 ),
@@ -77,13 +79,23 @@ export default function SalespersonTabsLayout() {
               options={{
                 title: 'My Leads',
                 tabBarLabel: 'My Leads',
+                popToTopOnBlur: true,
                 tabBarIcon: ({ color, focused }) => (
                   <Ionicons
                     name={focused ? 'briefcase' : 'briefcase-outline'}
-                    size={21}
+                    size={22}
                     color={focused ? colors.navy[800] : color}
                   />
                 ),
+              }}
+              listeners={{
+                tabPress: (e) => {
+                  e.preventDefault();
+                  if (router.canDismiss()) {
+                    router.dismissAll();
+                  }
+                  router.replace('/(salesperson)/leads' as any);
+                },
               }}
             />
             <Tabs.Screen
@@ -95,7 +107,7 @@ export default function SalespersonTabsLayout() {
                   <Ionicons
                     name={focused ? 'add-circle' : 'add-circle-outline'}
                     size={22}
-                    color={focused ? colors.gold[600] : color}
+                    color={focused ? colors.navy[800] : color}
                   />
                 ),
               }}
@@ -108,7 +120,7 @@ export default function SalespersonTabsLayout() {
                 tabBarIcon: ({ color, focused }) => (
                   <Ionicons
                     name={focused ? 'person' : 'person-outline'}
-                    size={21}
+                    size={22}
                     color={focused ? colors.navy[800] : color}
                   />
                 ),

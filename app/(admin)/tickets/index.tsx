@@ -7,7 +7,6 @@ import {
   TouchableOpacity,
 } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../../components/common/ScreenWrapper';
 import {
   AdminFilterChips,
@@ -19,38 +18,60 @@ import { LoadingView } from '../../../components/ui/LoadingState';
 import { ErrorView } from '../../../components/ui/ErrorState';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { adminService } from '../../../services/admin/adminService';
-import { AdminTicket, TicketPriority } from '../../../types/admin';
-import { TicketStatus } from '../../../types/ticket';
+import { AdminTicket } from '../../../types/admin';
 import { colors } from '../../../constants/colors';
-import { borderRadius, spacing } from '../../../constants/theme';
+import { opLayout, opTypography } from '../../../constants/operationalTheme';
 
-type StatusFilter = TicketStatus | 'ALL' | 'OPEN_PENDING';
-type PriorityFilter = TicketPriority | 'ALL';
+type TicketListFilter = 'ALL' | 'ASSIGNED' | 'COMPLETED' | 'RAISED';
+
+const isTicketCompleted = (ticket: AdminTicket): boolean =>
+  ticket.status === 'RESOLVED' || ticket.status === 'CLOSED';
+
+const isTicketAssignedOpen = (ticket: AdminTicket): boolean =>
+  !isTicketCompleted(ticket) &&
+  (ticket.status === 'ASSIGNED' ||
+    ticket.status === 'IN_PROGRESS' ||
+    ticket.status === 'AWAITING_ADMIN_REVIEW' ||
+    Boolean(ticket.technician));
+
+const isTicketRaisedUnassigned = (ticket: AdminTicket): boolean =>
+  ticket.status === 'RAISED' && !ticket.technician;
 
 export default function AdminTicketsListScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ status?: string }>();
 
   const [tickets, setTickets] = useState<AdminTicket[]>([]);
-  const [statusOverride, setStatusOverride] = useState<StatusFilter | null>(null);
-  const [priorityFilter, setPriorityFilter] = useState<PriorityFilter>('ALL');
+  const [statusOverride, setStatusOverride] = useState<{
+    value: TicketListFilter;
+    paramKey?: string;
+  } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState(false);
 
-  const selectedStatus: StatusFilter = useMemo(() => {
-    if (statusOverride !== null) return statusOverride;
+  const selectedStatus: TicketListFilter = useMemo(() => {
+    if (statusOverride && statusOverride.paramKey === params.status) {
+      return statusOverride.value;
+    }
     if (
-      params.status === 'OPEN_PENDING' ||
-      params.status === 'RAISED' ||
       params.status === 'ASSIGNED' ||
-      params.status === 'IN_PROGRESS' ||
-      params.status === 'AWAITING_ADMIN_REVIEW' ||
-      params.status === 'RESOLVED' ||
-      params.status === 'CLOSED'
+      params.status === 'COMPLETED' ||
+      params.status === 'RAISED' ||
+      params.status === 'ALL'
     ) {
       return params.status;
+    }
+    if (params.status === 'RESOLVED' || params.status === 'CLOSED') {
+      return 'COMPLETED';
+    }
+    if (
+      params.status === 'IN_PROGRESS' ||
+      params.status === 'AWAITING_ADMIN_REVIEW' ||
+      params.status === 'OPEN_PENDING'
+    ) {
+      return 'ASSIGNED';
     }
     return 'ALL';
   }, [statusOverride, params.status]);
@@ -101,53 +122,40 @@ export default function AdminTicketsListScreen() {
   );
 
   const statusCounts = useMemo(() => {
-    const counts: Record<StatusFilter, number> = {
+    const counts: Record<TicketListFilter, number> = {
       ALL: tickets.length,
-      OPEN_PENDING: 0,
-      RAISED: 0,
       ASSIGNED: 0,
-      IN_PROGRESS: 0,
-      AWAITING_ADMIN_REVIEW: 0,
-      RESOLVED: 0,
-      CLOSED: 0,
+      COMPLETED: 0,
+      RAISED: 0,
     };
     tickets.forEach((t) => {
-      counts[t.status] += 1;
-      if (t.status === 'RAISED' || t.status === 'ASSIGNED') {
-        counts.OPEN_PENDING += 1;
+      if (isTicketCompleted(t)) {
+        counts.COMPLETED += 1;
+      } else if (isTicketAssignedOpen(t)) {
+        counts.ASSIGNED += 1;
+      } else if (isTicketRaisedUnassigned(t)) {
+        counts.RAISED += 1;
       }
     });
     return counts;
   }, [tickets]);
 
-  const statusOptions: FilterChipOption<StatusFilter>[] = [
+  const statusOptions: FilterChipOption<TicketListFilter>[] = [
     { label: 'All', value: 'ALL', count: statusCounts.ALL },
-    { label: 'Open & Pending', value: 'OPEN_PENDING', count: statusCounts.OPEN_PENDING },
-    { label: 'Raised', value: 'RAISED', count: statusCounts.RAISED },
     { label: 'Assigned', value: 'ASSIGNED', count: statusCounts.ASSIGNED },
-    { label: 'In Progress', value: 'IN_PROGRESS', count: statusCounts.IN_PROGRESS },
-    { label: 'Awaiting Review', value: 'AWAITING_ADMIN_REVIEW', count: statusCounts.AWAITING_ADMIN_REVIEW },
-    { label: 'Resolved', value: 'RESOLVED', count: statusCounts.RESOLVED },
-    { label: 'Closed', value: 'CLOSED', count: statusCounts.CLOSED },
-  ];
-
-  const priorityOptions: FilterChipOption<PriorityFilter>[] = [
-    { label: 'All Priorities', value: 'ALL' },
-    { label: 'Urgent', value: 'URGENT' },
-    { label: 'High', value: 'HIGH' },
-    { label: 'Medium', value: 'MEDIUM' },
-    { label: 'Low', value: 'LOW' },
+    { label: 'Completed', value: 'COMPLETED', count: statusCounts.COMPLETED },
+    { label: 'Raised', value: 'RAISED', count: statusCounts.RAISED },
   ];
 
   const filteredTickets = useMemo(() => {
     return tickets.filter((ticket) => {
-      if (selectedStatus === 'OPEN_PENDING') {
-        if (ticket.status !== 'RAISED' && ticket.status !== 'ASSIGNED') return false;
-      } else if (selectedStatus !== 'ALL' && ticket.status !== selectedStatus) {
+      if (selectedStatus === 'ASSIGNED' && !isTicketAssignedOpen(ticket)) {
         return false;
       }
-
-      if (priorityFilter !== 'ALL' && ticket.priority !== priorityFilter) {
+      if (selectedStatus === 'COMPLETED' && !isTicketCompleted(ticket)) {
+        return false;
+      }
+      if (selectedStatus === 'RAISED' && !isTicketRaisedUnassigned(ticket)) {
         return false;
       }
 
@@ -165,10 +173,10 @@ export default function AdminTicketsListScreen() {
 
       return true;
     });
-  }, [tickets, selectedStatus, priorityFilter, searchQuery]);
+  }, [tickets, selectedStatus, searchQuery]);
 
   if (isLoading && tickets.length === 0) {
-    return <LoadingView message="Loading service tickets..." color="navy" />;
+    return <LoadingView message="Loading tickets..." color="navy" />;
   }
 
   if (error && tickets.length === 0) {
@@ -180,7 +188,7 @@ export default function AdminTicketsListScreen() {
     );
   }
 
-  const unassignedCount = tickets.filter((t) => !t.technician).length;
+  const unassignedCount = statusCounts.RAISED;
 
   const renderHeader = () => (
     <View style={styles.headerContainer}>
@@ -188,16 +196,18 @@ export default function AdminTicketsListScreen() {
         <View style={styles.titleCol}>
           <Text style={styles.pageTitle}>Service Tickets</Text>
           <Text style={styles.pageSubtitle}>
-            Monitor issues, assign technicians & verify repairs.
+            Assign technicians and check repair progress.
           </Text>
         </View>
         {unassignedCount > 0 ? (
           <TouchableOpacity
             style={styles.unassignedAlertPill}
-            onPress={() => setStatusOverride('RAISED')}
+            onPress={() =>
+              setStatusOverride({ value: 'RAISED', paramKey: params.status })
+            }
             activeOpacity={0.75}
           >
-            <Ionicons name="alert-circle" size={14} color="#B42318" />
+            <View style={styles.unassignedAlertDot} />
             <Text style={styles.unassignedAlertText}>{unassignedCount} Unassigned</Text>
           </TouchableOpacity>
         ) : null}
@@ -212,24 +222,19 @@ export default function AdminTicketsListScreen() {
       <AdminFilterChips
         options={statusOptions}
         selectedValue={selectedStatus}
-        onSelect={(val) => setStatusOverride(val)}
+        onSelect={(val) =>
+          setStatusOverride({ value: val, paramKey: params.status })
+        }
       />
 
-      <AdminFilterChips
-        options={priorityOptions}
-        selectedValue={priorityFilter}
-        onSelect={setPriorityFilter}
-      />
-
-      {(selectedStatus !== 'ALL' || priorityFilter !== 'ALL' || searchQuery.trim().length > 0) && (
+      {(selectedStatus !== 'ALL' || searchQuery.trim().length > 0) && (
         <View style={styles.filterSummaryRow}>
           <Text style={styles.filterSummaryText}>
             Showing {filteredTickets.length} of {tickets.length} tickets
           </Text>
           <TouchableOpacity
             onPress={() => {
-              setStatusOverride('ALL');
-              setPriorityFilter('ALL');
+              setStatusOverride({ value: 'ALL', paramKey: params.status });
               setSearchQuery('');
             }}
           >
@@ -256,11 +261,10 @@ export default function AdminTicketsListScreen() {
           <EmptyState
             icon="receipt-outline"
             title="No Matching Tickets"
-            description="No service tickets match your current status, priority, or search criteria."
-            actionTitle="Reset Filters"
+            description="No service tickets match your selected filter or search."
+            actionTitle="Show All"
             onAction={() => {
-              setStatusOverride('ALL');
-              setPriorityFilter('ALL');
+              setStatusOverride({ value: 'ALL', paramKey: params.status });
               setSearchQuery('');
             }}
             style={styles.emptyBox}
@@ -281,33 +285,30 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   listContent: {
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm,
-    paddingBottom: spacing['4xl'],
+    paddingHorizontal: opLayout.screenPadding,
+    paddingTop: 12,
+    paddingBottom: 36,
     flexGrow: 1,
   },
   headerContainer: {
-    marginBottom: spacing.xs,
+    marginBottom: 8,
   },
   titleRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
-    marginBottom: spacing.sm + 2,
-    gap: spacing.xs,
+    marginBottom: 12,
+    gap: 8,
   },
   titleCol: {
     flex: 1,
   },
   pageTitle: {
-    fontSize: 21,
-    fontWeight: '700',
+    ...opTypography.pageTitle,
     color: colors.navy[800],
-    letterSpacing: -0.3,
   },
   pageSubtitle: {
-    fontSize: 12.5,
-    color: colors.text.secondary,
+    ...opTypography.pageSubtitle,
     marginTop: 2,
   },
   unassignedAlertPill: {
@@ -318,31 +319,36 @@ const styles = StyleSheet.create({
     borderColor: '#FECDCA',
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: borderRadius.pill,
-    gap: 4,
+    borderRadius: opLayout.pillRadius,
+    gap: 6,
+  },
+  unassignedAlertDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: '#B42318',
   },
   unassignedAlertText: {
+    ...opTypography.caption,
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#B42318',
   },
   filterSummaryRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingBottom: spacing.xs,
+    paddingBottom: 6,
   },
   filterSummaryText: {
-    fontSize: 11.5,
-    color: colors.text.secondary,
-    fontWeight: '500',
+    ...opTypography.caption,
   },
   resetText: {
-    fontSize: 11.5,
-    fontWeight: '700',
+    ...opTypography.caption,
+    fontWeight: '600',
     color: colors.gold[700],
   },
   emptyBox: {
-    paddingVertical: spacing['2xl'],
+    paddingVertical: 32,
   },
 });

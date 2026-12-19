@@ -9,6 +9,7 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../../components/common/ScreenWrapper';
+import { OperationalSubHeader } from '../../../components/common/OperationalDashboard';
 import { AppCard } from '../../../components/ui/AppCard';
 import { AppAvatar } from '../../../components/ui/AppAvatar';
 import { StatusPill } from '../../../components/ui/StatusPill';
@@ -110,25 +111,16 @@ export default function AdminCustomerDetailScreen() {
       contentContainerStyle={styles.scrollContent}
     >
       {/* Top Bar */}
-      <View style={styles.topHeader}>
-        <TouchableOpacity
-          style={styles.backBtn}
-          onPress={() => router.back()}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-        >
-          <Ionicons name="arrow-back" size={20} color={colors.navy[800]} />
-        </TouchableOpacity>
-        <View style={styles.headerTextCol}>
-          <Text style={styles.headerEyebrow}>Customer Account</Text>
-          <Text style={styles.headerTitle} numberOfLines={1}>
-            {customer.name}
-          </Text>
-        </View>
-        {customer.systemStatus ? (
-          <StatusPill status={customer.systemStatus} size="sm" />
-        ) : null}
-      </View>
+      <OperationalSubHeader
+        eyebrow="Customer Account"
+        title={customer.name}
+        onBack={() => router.back()}
+        rightContent={
+          customer.systemStatus ? (
+            <StatusPill status={customer.systemStatus} size="sm" />
+          ) : undefined
+        }
+      />
 
       <View style={styles.body}>
         {/* 1. Customer Contact & Address Card */}

@@ -6,7 +6,6 @@ import {
   FlatList,
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../../components/common/ScreenWrapper';
 import { AppCard } from '../../../components/ui/AppCard';
 import { AppAvatar } from '../../../components/ui/AppAvatar';
@@ -23,7 +22,11 @@ import { adminService } from '../../../services/admin/adminService';
 import { AdminTechnician, TechnicianAvailability } from '../../../types/admin';
 import { getTechnicianAvailabilityMeta } from '../../../utils/formatters';
 import { colors } from '../../../constants/colors';
-import { borderRadius, spacing } from '../../../constants/theme';
+import {
+  opCardShadow,
+  opLayout,
+  opTypography,
+} from '../../../constants/operationalTheme';
 
 type AvailabilityFilter = TechnicianAvailability | 'ALL';
 
@@ -186,16 +189,9 @@ export default function AdminTechniciansListScreen() {
                   <Text style={styles.techSpec} numberOfLines={1}>
                     {item.specialization || 'Solar PV Technician'}
                   </Text>
-                  <View style={styles.zoneRow}>
-                    <Ionicons
-                      name="location-outline"
-                      size={12}
-                      color={colors.text.muted}
-                    />
-                    <Text style={styles.zoneText} numberOfLines={1}>
-                      {item.serviceZone}
-                    </Text>
-                  </View>
+                  <Text style={styles.zoneText} numberOfLines={1}>
+                    {item.serviceZone}
+                  </Text>
                 </View>
               </View>
 
@@ -223,24 +219,10 @@ export default function AdminTechniciansListScreen() {
 
               {/* Stats Footer */}
               <View style={styles.footerRow}>
-                <View style={styles.statPill}>
-                  <Ionicons
-                    name="checkmark-done-outline"
-                    size={13}
-                    color={colors.feedback.success}
-                  />
-                  <Text style={styles.statText}>{item.completedJobsCount} Completed</Text>
-                </View>
-                <View style={styles.statPill}>
-                  <Ionicons name="star" size={12} color={colors.gold[600]} />
-                  <Text style={styles.statText}>
-                    {item.rating?.toFixed(1) || '4.7'}
-                  </Text>
-                </View>
-                <View style={styles.viewLink}>
-                  <Text style={styles.viewLinkText}>Profile & Reports</Text>
-                  <Ionicons name="chevron-forward" size={14} color={colors.navy[800]} />
-                </View>
+                <Text style={styles.statText}>
+                  {item.completedJobsCount} Completed · {item.rating?.toFixed(1) || '4.7'} ★
+                </Text>
+                <Text style={styles.viewLinkText}>View Details</Text>
               </View>
             </AppCard>
           );
@@ -272,36 +254,34 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   listContent: {
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm,
-    paddingBottom: spacing['4xl'],
+    paddingHorizontal: opLayout.screenPadding,
+    paddingTop: 12,
+    paddingBottom: 36,
     flexGrow: 1,
   },
   headerBlock: {
-    marginBottom: spacing.xs,
+    marginBottom: 8,
   },
   pageTitle: {
-    fontSize: 21,
-    fontWeight: '700',
+    ...opTypography.pageTitle,
     color: colors.navy[800],
-    letterSpacing: -0.3,
   },
   pageSubtitle: {
-    fontSize: 12.5,
-    color: colors.text.secondary,
+    ...opTypography.pageSubtitle,
     marginTop: 2,
-    marginBottom: spacing.sm + 2,
+    marginBottom: 12,
   },
   card: {
-    marginBottom: spacing.sm + 2,
-    padding: spacing.md,
-    borderRadius: borderRadius.large,
+    marginBottom: 10,
+    padding: opLayout.cardPadding,
+    borderRadius: opLayout.cardRadius,
+    ...opCardShadow,
   },
   cardTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm + 2,
-    marginBottom: spacing.sm + 2,
+    gap: 12,
+    marginBottom: 10,
   },
   infoCol: {
     flex: 1,
@@ -313,32 +293,27 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   techName: {
-    fontSize: 15.5,
-    fontWeight: '700',
+    ...opTypography.cardTitle,
+    fontSize: 15,
     color: colors.navy[800],
     flex: 1,
   },
   techSpec: {
-    fontSize: 12,
-    color: colors.text.secondary,
+    ...opTypography.caption,
+    fontWeight: '400',
     marginTop: 2,
   },
-  zoneRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 3,
-  },
   zoneText: {
+    ...opTypography.caption,
     fontSize: 11.5,
     color: colors.text.muted,
-    flex: 1,
+    marginTop: 2,
   },
   workloadBox: {
     backgroundColor: colors.surfaceSubtle,
-    borderRadius: borderRadius.medium,
-    padding: spacing.xs + 2,
-    marginBottom: spacing.sm,
+    borderRadius: opLayout.inputRadius,
+    padding: 10,
+    marginBottom: 10,
   },
   workloadLabelRow: {
     flexDirection: 'row',
@@ -346,13 +321,12 @@ const styles = StyleSheet.create({
     marginBottom: 5,
   },
   workloadLabel: {
-    fontSize: 11.5,
-    fontWeight: '600',
+    ...opTypography.caption,
     color: colors.text.primary,
   },
   workloadPct: {
-    fontSize: 11.5,
-    fontWeight: '700',
+    ...opTypography.caption,
+    fontWeight: '600',
     color: colors.navy[800],
   },
   progressTrack: {
@@ -369,28 +343,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: spacing.xs + 2,
+    paddingTop: 8,
     borderTopWidth: 1,
     borderTopColor: colors.border.subtle,
   },
-  statPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
   statText: {
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: colors.text.secondary,
-  },
-  viewLink: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
+    ...opTypography.caption,
   },
   viewLinkText: {
+    ...opTypography.caption,
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
     color: colors.navy[800],
   },
 });

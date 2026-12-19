@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -13,21 +13,19 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { ScreenWrapper } from '../../../components/common/ScreenWrapper';
+import { FieldButton, FieldSubHeader } from '../../../components/field';
 import { AppCard } from '../../../components/ui/AppCard';
-import { AppButton } from '../../../components/ui/AppButton';
 import { StatusPill } from '../../../components/ui/StatusPill';
 import { LoadingView } from '../../../components/ui/LoadingState';
 import { ErrorView } from '../../../components/ui/ErrorState';
-import { AdminTokenPill } from '../../../components/admin/AdminTokenPill';
 import { BeforeAfterViewer } from '../../../components/tickets/BeforeAfterViewer';
-import { TicketProgressTimeline } from '../../../components/tickets/TicketProgressTimeline';
 import { RepairPhotoStageSection } from '../../../components/technician/RepairPhotoStageSection';
+import { TechnicianJobTimeline } from '../../../components/technician/TechnicianJobTimeline';
 import { technicianService } from '../../../services/technician/technicianService';
 import { AdminCustomer, AdminTicket } from '../../../types/admin';
 import { StagedRepairPhoto } from '../../../types/technician';
 import {
   formatCapacity,
-  formatDate,
   formatDateTime,
   formatRelativeTime,
   getTicketCategoryLabel,
@@ -35,10 +33,16 @@ import {
 } from '../../../utils/formatters';
 import { colors } from '../../../constants/colors';
 import { borderRadius, spacing } from '../../../constants/theme';
+import {
+  fieldCardShadow,
+  fieldLayout,
+  fieldTypography,
+} from '../../../constants/fieldTheme';
 
 export default function TechnicianJobDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const actionLockRef = useRef(false);
 
   const [ticket, setTicket] = useState<AdminTicket | null>(null);
   const [customer, setCustomer] = useState<AdminCustomer | undefined>(undefined);
@@ -49,9 +53,11 @@ export default function TechnicianJobDetailScreen() {
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  // Field notes & completion form state
+  // Field updates & work report state
   const [quickNote, setQuickNote] = useState('');
+  const [quickNoteError, setQuickNoteError] = useState<string | null>(null);
   const [repairNotes, setRepairNotes] = useState('');
+  const [repairNotesError, setRepairNotesError] = useState<string | null>(null);
   const [rootCause, setRootCause] = useState('');
   const [partsReplacedText, setPartsReplacedText] = useState('');
   const [beforePhotos, setBeforePhotos] = useState<StagedRepairPhoto[]>([]);
@@ -68,7 +74,9 @@ export default function TechnicianJobDetailScreen() {
         setCustomer(res.customer);
         setError(null);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Unable to load job details');
+        setError(
+          err instanceof Error ? err.message : 'Unable to load job details.'
+        );
       } finally {
         setIsLoading(false);
         setIsRefreshing(false);
@@ -92,7 +100,9 @@ export default function TechnicianJobDetailScreen() {
       })
       .catch((err) => {
         if (active) {
-          setError(err instanceof Error ? err.message : 'Unable to load job details');
+          setError(
+            err instanceof Error ? err.message : 'Unable to load job details.'
+          );
           setIsLoading(false);
         }
       });
@@ -101,9 +111,19 @@ export default function TechnicianJobDetailScreen() {
     };
   }, [id]);
 
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/(technician)/jobs' as any);
+    }
+  };
+
   const handleAcknowledge = async () => {
-    if (!ticket || isSubmitting) return;
+    if (!ticket || actionLockRef.current || isSubmitting) return;
+    actionLockRef.current = true;
     setActionError(null);
+    setBannerMsg(null);
     setIsSubmitting(true);
     try {
       const updated = await technicianService.acknowledgeAssignment(ticket.id);
@@ -111,53 +131,77 @@ export default function TechnicianJobDetailScreen() {
       setBannerMsg('Assignment acknowledged.');
     } catch (err) {
       setActionError(
-        err instanceof Error ? err.message : 'Could not acknowledge assignment'
+        err instanceof Error ? err.message : 'Could not acknowledge assignment.'
       );
     } finally {
+      actionLockRef.current = false;
       setIsSubmitting(false);
     }
   };
 
-  const handleStartRepair = async () => {
-    if (!ticket || isSubmitting) return;
+  const handleStartJob = async () => {
+    if (!ticket || actionLockRef.current || isSubmitting) return;
+    actionLockRef.current = true;
     setActionError(null);
+    setBannerMsg(null);
     setIsSubmitting(true);
     try {
       const updated = await technicianService.startRepair(ticket.id);
       setTicket(updated);
-      setBannerMsg('Repair started. Job status is now In Progress.');
+      setBannerMsg('Job started. Status is now In Progress.');
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Could not start repair');
+      setActionError(
+        err instanceof Error ? err.message : 'Could not start job.'
+      );
     } finally {
+      actionLockRef.current = false;
       setIsSubmitting(false);
     }
   };
 
   const handleAddQuickNote = async () => {
-    if (!ticket || !quickNote.trim() || isSubmitting) return;
+    if (!ticket || actionLockRef.current || isSubmitting) return;
     setActionError(null);
+    setBannerMsg(null);
+
+    if (!quickNote.trim()) {
+      setQuickNoteError('Enter a work note before adding.');
+      return;
+    }
+
+    actionLockRef.current = true;
+    setQuickNoteError(null);
     setIsSubmitting(true);
     try {
       const updated = await technicianService.addRepairNote(ticket.id, quickNote);
       setTicket(updated);
       setQuickNote('');
-      setBannerMsg('Field note added to activity log.');
+      setBannerMsg('Work update added.');
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Could not add note');
+      setActionError(
+        err instanceof Error ? err.message : 'Could not add note.'
+      );
     } finally {
+      actionLockRef.current = false;
       setIsSubmitting(false);
     }
   };
 
   const handleSubmitForReview = async () => {
-    if (!ticket || isSubmitting) return;
+    if (!ticket || actionLockRef.current || isSubmitting) return;
     setActionError(null);
+    setBannerMsg(null);
 
     if (!repairNotes.trim()) {
+      setRepairNotesError(
+        'Please enter repair completion notes before submitting.'
+      );
       setActionError('Please enter repair completion notes before submitting.');
       return;
     }
 
+    actionLockRef.current = true;
+    setRepairNotesError(null);
     setIsSubmitting(true);
     try {
       const partsList = partsReplacedText
@@ -181,14 +225,24 @@ export default function TechnicianJobDetailScreen() {
       setRootCause('');
       setPartsReplacedText('');
       setBannerMsg(
-        'Work submitted! Ticket is now Awaiting Admin Review for final resolution.'
+        'Work report submitted. Job is now Awaiting Admin Review.'
       );
     } catch (err) {
       setActionError(
-        err instanceof Error ? err.message : 'Could not submit for admin review'
+        err instanceof Error ? err.message : 'Could not submit for Admin Review.'
       );
     } finally {
+      actionLockRef.current = false;
       setIsSubmitting(false);
+    }
+  };
+
+  const handleCallCustomer = async () => {
+    if (!ticket?.customerPhone) return;
+    try {
+      await Linking.openURL(`tel:${ticket.customerPhone.replace(/\s+/g, '')}`);
+    } catch {
+      setActionError('Unable to open phone dialer on this device.');
     }
   };
 
@@ -198,32 +252,39 @@ export default function TechnicianJobDetailScreen() {
 
   if (error || !ticket) {
     return (
-      <ScreenWrapper
-        headerProps={{
-          title: 'Job Details',
-          showBack: true,
-          onBack: () => router.back(),
-        }}
-      >
-        <ErrorView
-          message={error || 'Unable to access this ticket.'}
-          onRetry={() => loadJob(false)}
-        />
+      <ScreenWrapper disableContentPadding>
+        <FieldSubHeader title="Job Details" onBack={handleBack} />
+        <View style={styles.body}>
+          <ErrorView
+            message={error || 'Unable to access this job.'}
+            onRetry={() => loadJob(false)}
+          />
+        </View>
       </ScreenWrapper>
     );
   }
 
   const priorityMeta = getTicketPriorityMeta(ticket.priority);
-  const categoryLabel = ticket.categoryLabel || getTicketCategoryLabel(ticket.category);
-  const customerImages = ticket.images.filter((i) => i.stage === 'CUSTOMER_ISSUE');
-  const savedBeforeImages = ticket.images.filter((i) => i.stage === 'BEFORE_REPAIR');
-  const savedAfterImages = ticket.images.filter((i) => i.stage === 'AFTER_REPAIR');
+  const categoryLabel =
+    ticket.categoryLabel || getTicketCategoryLabel(ticket.category);
+  const customerImages = ticket.images.filter(
+    (i) => i.stage === 'CUSTOMER_ISSUE'
+  );
+  const savedBeforeImages = ticket.images.filter(
+    (i) => i.stage === 'BEFORE_REPAIR'
+  );
+  const savedAfterImages = ticket.images.filter(
+    (i) => i.stage === 'AFTER_REPAIR'
+  );
   const allRepairImages = [...savedBeforeImages, ...savedAfterImages];
 
   const inst = customer?.primaryInstallation;
   const fullAddress = customer
     ? `${customer.address.street}, ${customer.address.city}, ${customer.address.state} ${customer.address.postalCode}`
     : ticket.customerCity || 'Address on file';
+  const hasValidPhone = Boolean(
+    ticket.customerPhone && ticket.customerPhone.replace(/\D/g, '').length >= 7
+  );
 
   return (
     <ScreenWrapper
@@ -233,269 +294,234 @@ export default function TechnicianJobDetailScreen() {
       isRefreshing={isRefreshing}
       contentContainerStyle={styles.scrollContent}
     >
-      {/* Top Subheader */}
-      <View style={styles.topHeader}>
-        <TouchableOpacity
-          style={styles.backBtn}
-          onPress={() => router.back()}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-        >
-          <Ionicons name="arrow-back" size={20} color={colors.navy[800]} />
-        </TouchableOpacity>
-
-        <View style={styles.headerCenter}>
-          <Text style={styles.headerEyebrow}>Assigned Job</Text>
-          <Text style={styles.headerTicketNo}>#{ticket.ticketNumber}</Text>
-        </View>
-
-        <View style={styles.headerPills}>
-          <AdminTokenPill token={priorityMeta} size="sm" />
-          <StatusPill status={ticket.status} size="sm" />
-        </View>
-      </View>
+      {/* 1. Page Header */}
+      <FieldSubHeader
+        eyebrow={`#${ticket.ticketNumber}`}
+        title={categoryLabel}
+        onBack={handleBack}
+        rightContent={<StatusPill status={ticket.status} size="sm" showDot={false} />}
+      />
 
       <View style={styles.body}>
         {bannerMsg ? (
-          <View style={styles.successBanner}>
+          <View style={styles.successBanner} accessibilityRole="alert">
             <Ionicons
-              name="checkmark-circle"
-              size={16}
-              color={colors.feedback.success}
+              name="checkmark-circle-outline"
+              size={17}
+              color="#027A48"
             />
             <Text style={styles.successBannerText}>{bannerMsg}</Text>
-            <TouchableOpacity onPress={() => setBannerMsg(null)}>
+            <TouchableOpacity
+              onPress={() => setBannerMsg(null)}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss message"
+            >
               <Ionicons name="close" size={16} color={colors.text.secondary} />
             </TouchableOpacity>
           </View>
         ) : null}
 
         {actionError ? (
-          <View style={styles.errorBanner}>
-            <Ionicons name="alert-circle" size={16} color={colors.feedback.error} />
+          <View style={styles.errorBanner} accessibilityRole="alert">
+            <Ionicons name="alert-circle-outline" size={17} color="#B42318" />
             <Text style={styles.errorBannerText}>{actionError}</Text>
           </View>
         ) : null}
 
-        {/* 1. Job Execution Actions Card (Status Workflow) */}
+        {/* 2. Current Job Status */}
         <AppCard variant="elevated" style={styles.card}>
-          <View style={styles.sectionHeaderRow}>
-            <View style={styles.sectionIconCircle}>
-              <Ionicons name="flash-outline" size={16} color={colors.navy[800]} />
-            </View>
-            <Text style={styles.sectionTitle}>Job Execution & Status</Text>
+          <View style={styles.statusHeaderRow}>
+            <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>
+              Job Status
+            </Text>
+            <StatusPill status={ticket.status} size="sm" showDot={false} />
           </View>
 
           {ticket.status === 'ASSIGNED' ? (
             <View style={styles.actionStack}>
-              <View style={styles.workflowNotice}>
-                <Text style={styles.workflowNoticeText}>
-                  {ticket.acknowledgedAt
-                    ? `Assignment acknowledged on ${formatDateTime(ticket.acknowledgedAt)}. Start repair once you arrive on site.`
-                    : 'New assignment dispatched to you. Acknowledge receipt or start repair when on site.'}
-                </Text>
-              </View>
+              <Text style={styles.statusNoteText}>
+                {ticket.acknowledgedAt
+                  ? `Assignment acknowledged on ${formatDateTime(ticket.acknowledgedAt)}. Start the job once on site.`
+                  : 'This job is assigned to you. Acknowledge receipt or start the job when you arrive on site.'}
+              </Text>
 
-              {!ticket.acknowledgedAt ? (
-                <AppButton
-                  title="Acknowledge Assignment"
-                  variant="outline"
-                  size="lg"
-                  onPress={handleAcknowledge}
+              <View style={styles.actionBtnPair}>
+                {!ticket.acknowledgedAt ? (
+                  <FieldButton
+                    title="Acknowledge"
+                    variant="outline"
+                    onPress={handleAcknowledge}
+                    isLoading={isSubmitting}
+                    disabled={isSubmitting}
+                    style={{ flex: 1 }}
+                  />
+                ) : null}
+
+                <FieldButton
+                  title="Start Job"
+                  variant="navy"
+                  onPress={handleStartJob}
                   isLoading={isSubmitting}
                   disabled={isSubmitting}
-                  fullWidth
+                  style={{ flex: 1 }}
                 />
-              ) : null}
-
-              <AppButton
-                title="Start Repair"
-                variant="primary"
-                size="lg"
-                onPress={handleStartRepair}
-                isLoading={isSubmitting}
-                disabled={isSubmitting}
-                fullWidth
-              />
+              </View>
             </View>
           ) : null}
 
           {ticket.status === 'IN_PROGRESS' ? (
             <View style={styles.actionStack}>
-              <View style={styles.inProgressBanner}>
-                <Ionicons name="construct" size={16} color={colors.gold[800]} />
-                <Text style={styles.inProgressBannerText}>
-                  Repair in progress since{' '}
-                  {formatRelativeTime(ticket.inProgressAt || ticket.updatedAt)}.
-                </Text>
-              </View>
+              <Text style={styles.statusNoteText}>
+                In progress since{' '}
+                {formatRelativeTime(ticket.inProgressAt || ticket.updatedAt)}.
+              </Text>
 
-              {/* Quick Field Note */}
-              <Text style={styles.inputLabel}>Add Field Progress Note</Text>
+              <Text style={styles.inputLabel}>Work Update / Field Note</Text>
               <View style={styles.quickNoteRow}>
                 <TextInput
-                  style={[styles.textInput, { flex: 1 }]}
-                  placeholder="Log diagnostic finding or status update..."
+                  style={[
+                    styles.textInput,
+                    { flex: 1, marginBottom: 0 },
+                    Boolean(quickNoteError) && styles.inputErrorBorder,
+                  ]}
+                  placeholder="Log inspection finding or progress..."
                   placeholderTextColor={colors.text.muted}
                   value={quickNote}
-                  onChangeText={setQuickNote}
+                  onChangeText={(v) => {
+                    setQuickNote(v);
+                    if (quickNoteError) setQuickNoteError(null);
+                  }}
+                  editable={!isSubmitting}
                 />
-                <AppButton
+                <FieldButton
                   title="Add"
-                  variant="secondary"
+                  variant="navy"
                   size="sm"
                   onPress={handleAddQuickNote}
-                  disabled={!quickNote.trim() || isSubmitting}
+                  disabled={isSubmitting}
+                  style={{ height: 44 }}
                 />
               </View>
+              {quickNoteError ? (
+                <Text style={styles.inlineError}>{quickNoteError}</Text>
+              ) : null}
             </View>
           ) : null}
 
           {ticket.status === 'AWAITING_ADMIN_REVIEW' ? (
             <View style={styles.reviewPendingBox}>
-              <Ionicons name="hourglass-outline" size={20} color="#5925DC" />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.reviewPendingTitle}>
-                  Submitted for Admin Review
-                </Text>
-                <Text style={styles.reviewPendingBody}>
-                  Your repair notes and verification photos have been submitted. Operations Admin will review and mark the ticket Resolved.
-                </Text>
-              </View>
+              <Text style={styles.reviewPendingTitle}>
+                Submitted for Admin Review
+              </Text>
+              <Text style={styles.reviewPendingBody}>
+                Your repair report and photos have been submitted. Operations
+                Admin will review and finalize this ticket.
+              </Text>
             </View>
           ) : null}
 
-          {(ticket.status === 'RESOLVED' || ticket.status === 'CLOSED') ? (
+          {ticket.status === 'RESOLVED' || ticket.status === 'CLOSED' ? (
             <View style={styles.completedBox}>
-              <Ionicons
-                name="checkmark-circle"
-                size={20}
-                color={colors.feedback.success}
-              />
               <Text style={styles.completedBoxText}>
-                Job approved and {ticket.status === 'CLOSED' ? 'closed' : 'resolved'}.
+                Job approved by Admin and{' '}
+                {ticket.status === 'CLOSED' ? 'closed' : 'resolved'}.
               </Text>
             </View>
           ) : null}
         </AppCard>
 
-        {/* 2. Before & After Photos + Completion Form (Active during IN_PROGRESS) */}
-        {ticket.status === 'IN_PROGRESS' ? (
-          <AppCard variant="elevated" style={styles.card}>
-            <View style={styles.sectionHeaderRow}>
-              <View style={styles.sectionIconCircle}>
-                <Ionicons name="camera-outline" size={16} color={colors.navy[800]} />
+        {/* 3. Customer Information */}
+        <AppCard variant="elevated" style={styles.card}>
+          <Text style={styles.sectionTitle}>Customer Information</Text>
+
+          <Text style={styles.customerName}>{ticket.customerName}</Text>
+          <Text style={styles.addressText}>{fullAddress}</Text>
+
+          <View style={styles.metaList}>
+            {ticket.customerPhone ? (
+              <View style={styles.metaRow}>
+                <Text style={styles.metaLabel}>Phone</Text>
+                <Text style={styles.metaValue}>{ticket.customerPhone}</Text>
               </View>
-              <Text style={styles.sectionTitle}>Before & After Repair Photos</Text>
+            ) : null}
+
+            <View style={styles.metaRow}>
+              <Text style={styles.metaLabel}>System</Text>
+              <Text style={styles.metaValue}>
+                {inst?.systemName ||
+                  ticket.installationName ||
+                  'Solar PV Installation'}
+              </Text>
             </View>
 
-            <RepairPhotoStageSection
-              stage="BEFORE_REPAIR"
-              savedImages={savedBeforeImages}
-              stagedPhotos={beforePhotos}
-              onAddPhotos={(photos) => setBeforePhotos((prev) => [...prev, ...photos])}
-              onRemoveStagedPhoto={(photoId) =>
-                setBeforePhotos((prev) => prev.filter((p) => p.id !== photoId))
-              }
-              onReplaceStagedPhoto={(photoId, replacementUri) =>
-                setBeforePhotos((prev) =>
-                  prev.map((p) =>
-                    p.id === photoId ? { ...p, uri: replacementUri } : p
-                  )
-                )
-              }
-            />
+            <View
+              style={[styles.metaRow, !inst && styles.metaRowLast]}
+            >
+              <Text style={styles.metaLabel}>Capacity</Text>
+              <Text style={styles.metaValue}>
+                {formatCapacity(inst?.capacityKw ?? ticket.installationCapacityKw)}
+              </Text>
+            </View>
 
-            <RepairPhotoStageSection
-              stage="AFTER_REPAIR"
-              savedImages={savedAfterImages}
-              stagedPhotos={afterPhotos}
-              onAddPhotos={(photos) => setAfterPhotos((prev) => [...prev, ...photos])}
-              onRemoveStagedPhoto={(photoId) =>
-                setAfterPhotos((prev) => prev.filter((p) => p.id !== photoId))
-              }
-              onReplaceStagedPhoto={(photoId, replacementUri) =>
-                setAfterPhotos((prev) =>
-                  prev.map((p) =>
-                    p.id === photoId ? { ...p, uri: replacementUri } : p
-                  )
-                )
-              }
-            />
+            {inst ? (
+              <View style={[styles.metaRow, styles.metaRowLast]}>
+                <Text style={styles.metaLabel}>Inverter</Text>
+                <Text style={styles.metaValue}>{inst.inverter.model}</Text>
+              </View>
+            ) : null}
+          </View>
 
-            <Text style={styles.inputLabel}>Repair Completion Notes *</Text>
-            <TextInput
-              style={[styles.textInput, styles.multilineInput]}
-              placeholder="Describe the repair work completed and test readings..."
-              placeholderTextColor={colors.text.muted}
-              value={repairNotes}
-              onChangeText={setRepairNotes}
-              multiline
-              textAlignVertical="top"
-            />
+          {hasValidPhone ? (
+            <TouchableOpacity
+              style={styles.callBtn}
+              onPress={handleCallCustomer}
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel={`Call ${ticket.customerName}`}
+            >
+              <Ionicons
+                name="call-outline"
+                size={15}
+                color={colors.navy[800]}
+              />
+              <Text style={styles.callBtnText}>Call Customer</Text>
+            </TouchableOpacity>
+          ) : null}
+        </AppCard>
 
-            <Text style={styles.inputLabel}>Root Cause (Optional)</Text>
-            <TextInput
-              style={styles.textInput}
-              placeholder="e.g., Oxidized MC4 connector on string 2"
-              placeholderTextColor={colors.text.muted}
-              value={rootCause}
-              onChangeText={setRootCause}
-            />
-
-            <Text style={styles.inputLabel}>Parts Replaced (Optional, comma-separated)</Text>
-            <TextInput
-              style={[styles.textInput, { marginBottom: spacing.md }]}
-              placeholder="e.g., MC4 Pair, 16A DC Fuse"
-              placeholderTextColor={colors.text.muted}
-              value={partsReplacedText}
-              onChangeText={setPartsReplacedText}
-            />
-
-            <AppButton
-              title="Submit for Admin Review"
-              variant="primary"
-              size="lg"
-              onPress={handleSubmitForReview}
-              isLoading={isSubmitting}
-              disabled={isSubmitting}
-              fullWidth
-            />
-            <Text style={styles.reviewFootnote}>
-              Note: Final ticket resolution requires Operations Admin review.
-            </Text>
-          </AppCard>
-        ) : null}
-
-        {/* 3. Reported Problem Overview */}
+        {/* 4. Reported Issue & Customer Description */}
         <AppCard variant="elevated" style={styles.card}>
-          <View style={styles.cardTitleRow}>
-            <Text style={styles.cardTitle}>{categoryLabel}</Text>
-            <Text style={styles.dateMeta}>{formatDate(ticket.createdAt)}</Text>
-          </View>
+          <Text style={styles.sectionTitle}>Reported Issue</Text>
 
-          <View style={styles.descBox}>
-            <Text style={styles.descLabel}>Reported Issue</Text>
-            <Text style={styles.descText}>{ticket.description}</Text>
-          </View>
-
-          <View style={styles.metaGrid}>
-            <View style={styles.metaCell}>
-              <Text style={styles.metaKey}>Assigned On</Text>
-              <Text style={styles.metaVal}>
+          <View style={styles.metaList}>
+            <View style={styles.metaRow}>
+              <Text style={styles.metaLabel}>Issue Category</Text>
+              <Text style={styles.metaValue}>{categoryLabel}</Text>
+            </View>
+            <View style={styles.metaRow}>
+              <Text style={styles.metaLabel}>Priority</Text>
+              <Text style={[styles.metaValue, { color: priorityMeta.text }]}>
+                {priorityMeta.label}
+              </Text>
+            </View>
+            <View style={[styles.metaRow, styles.metaRowLast]}>
+              <Text style={styles.metaLabel}>Assigned On</Text>
+              <Text style={styles.metaValue}>
                 {formatDateTime(ticket.assignedAt || ticket.createdAt)}
               </Text>
             </View>
-            <View style={styles.metaCell}>
-              <Text style={styles.metaKey}>Last Updated</Text>
-              <Text style={styles.metaVal}>{formatRelativeTime(ticket.updatedAt)}</Text>
-            </View>
+          </View>
+
+          <View style={styles.descBox}>
+            <Text style={styles.descLabel}>Customer Description</Text>
+            <Text style={styles.descText}>{ticket.description}</Text>
           </View>
 
           {customerImages.length > 0 ? (
             <View style={styles.customerPhotosBlock}>
               <Text style={styles.inputLabel}>
-                Customer Issue Photos ({customerImages.length})
+                Customer Photos ({customerImages.length})
               </Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                 <View style={styles.photosRow}>
@@ -504,6 +530,9 @@ export default function TechnicianJobDetailScreen() {
                       key={img.id}
                       onPress={() => setPreviewImageUrl(img.url)}
                       style={styles.photoThumbWrap}
+                      activeOpacity={0.85}
+                      accessibilityRole="button"
+                      accessibilityLabel="Preview customer issue photo"
                     >
                       <Image
                         source={{ uri: img.url }}
@@ -518,104 +547,138 @@ export default function TechnicianJobDetailScreen() {
           ) : null}
         </AppCard>
 
-        {/* 4. Customer Contact & Service Address */}
+        {/* 5. Job Progress */}
         <AppCard variant="elevated" style={styles.card}>
-          <View style={styles.sectionHeaderRow}>
-            <View style={styles.sectionIconCircle}>
-              <Ionicons name="location-outline" size={16} color={colors.navy[800]} />
-            </View>
-            <Text style={styles.sectionTitle}>Customer & Service Address</Text>
-          </View>
-
-          <Text style={styles.customerName}>{ticket.customerName}</Text>
-          <Text style={styles.addressText}>{fullAddress}</Text>
-
-          <View style={styles.contactActionsRow}>
-            <TouchableOpacity
-              style={styles.contactChip}
-              onPress={() => Linking.openURL(`tel:${ticket.customerPhone}`)}
-            >
-              <Ionicons name="call-outline" size={14} color={colors.navy[800]} />
-              <Text style={styles.contactChipText}>{ticket.customerPhone}</Text>
-            </TouchableOpacity>
-
-            {ticket.customerEmail ? (
-              <TouchableOpacity
-                style={styles.contactChip}
-                onPress={() => Linking.openURL(`mailto:${ticket.customerEmail}`)}
-              >
-                <Ionicons name="mail-outline" size={14} color={colors.navy[800]} />
-                <Text style={styles.contactChipText} numberOfLines={1}>
-                  {ticket.customerEmail}
-                </Text>
-              </TouchableOpacity>
-            ) : null}
-          </View>
-        </AppCard>
-
-        {/* 5. Installation Details */}
-        <AppCard variant="elevated" style={styles.card}>
-          <View style={styles.sectionHeaderRow}>
-            <View style={styles.sectionIconCircle}>
-              <Ionicons name="sunny-outline" size={16} color={colors.navy[800]} />
-            </View>
-            <Text style={styles.sectionTitle}>Installation Details</Text>
-          </View>
-
-          <Text style={styles.systemTitle}>
-            {inst?.systemName || ticket.installationName || 'Solar PV Installation'}
-          </Text>
-
-          <View style={styles.specRow}>
-            <Text style={styles.specKey}>Capacity</Text>
-            <Text style={styles.specVal}>
-              {formatCapacity(inst?.capacityKw ?? ticket.installationCapacityKw)}
-            </Text>
-          </View>
-          {inst ? (
-            <>
-              <View style={styles.specRow}>
-                <Text style={styles.specKey}>Panels</Text>
-                <Text style={styles.specVal}>
-                  {inst.panels.count}x {inst.panels.model}
-                </Text>
-              </View>
-              <View style={styles.specRow}>
-                <Text style={styles.specKey}>Inverter</Text>
-                <Text style={styles.specVal}>
-                  {inst.inverter.model} ({inst.inverter.serialNumber})
-                </Text>
-              </View>
-              <View style={[styles.specRow, styles.specRowLast]}>
-                <Text style={styles.specKey}>Inverter Status</Text>
-                <Text style={styles.specVal}>{inst.inverter.status}</Text>
-              </View>
-            </>
-          ) : null}
-        </AppCard>
-
-        {/* 6. Read-only Before/After Viewer when already submitted/resolved */}
-        {ticket.status !== 'IN_PROGRESS' ? (
-          <BeforeAfterViewer
-            images={allRepairImages}
-            isPendingUpload={ticket.status === 'ASSIGNED'}
+          <Text style={styles.sectionTitle}>Job Progress</Text>
+          <TechnicianJobTimeline
+            currentStatus={ticket.status}
+            dates={{
+              raisedAt: ticket.createdAt,
+              inProgressAt: ticket.inProgressAt,
+              resolvedAt: ticket.resolvedAt || ticket.resolution?.resolvedAt,
+            }}
           />
+        </AppCard>
+
+        {/* 6–8. Technician Work Report, Before/After Photos & Submit Action (when IN_PROGRESS) */}
+        {ticket.status === 'IN_PROGRESS' ? (
+          <AppCard variant="elevated" style={styles.card}>
+            <Text style={styles.sectionTitle}>Technician Work Report</Text>
+            <Text style={styles.sectionSubtitle}>
+              Record repairs performed and attach before/after photos before
+              submitting for Admin Review.
+            </Text>
+
+            <Text style={styles.inputLabel}>Repair Notes *</Text>
+            <TextInput
+              style={[
+                styles.textInput,
+                styles.multilineInput,
+                Boolean(repairNotesError) && styles.inputErrorBorder,
+              ]}
+              placeholder="Describe the repair work completed and test readings..."
+              placeholderTextColor={colors.text.muted}
+              value={repairNotes}
+              onChangeText={(v) => {
+                setRepairNotes(v);
+                if (repairNotesError) setRepairNotesError(null);
+                if (actionError) setActionError(null);
+              }}
+              multiline
+              textAlignVertical="top"
+              editable={!isSubmitting}
+            />
+            {repairNotesError ? (
+              <Text style={[styles.inlineError, { marginBottom: spacing.sm }]}>
+                {repairNotesError}
+              </Text>
+            ) : null}
+
+            <Text style={styles.inputLabel}>Root Cause (Optional)</Text>
+            <TextInput
+              style={styles.textInput}
+              placeholder="e.g., Oxidized MC4 connector on string 2"
+              placeholderTextColor={colors.text.muted}
+              value={rootCause}
+              onChangeText={setRootCause}
+              editable={!isSubmitting}
+            />
+
+            <Text style={styles.inputLabel}>Parts Replaced (Optional)</Text>
+            <TextInput
+              style={[styles.textInput, { marginBottom: spacing.md }]}
+              placeholder="e.g., MC4 Pair, 16A DC Fuse"
+              placeholderTextColor={colors.text.muted}
+              value={partsReplacedText}
+              onChangeText={setPartsReplacedText}
+              editable={!isSubmitting}
+            />
+
+            <RepairPhotoStageSection
+              stage="BEFORE_REPAIR"
+              savedImages={savedBeforeImages}
+              stagedPhotos={beforePhotos}
+              onAddPhotos={(photos) =>
+                setBeforePhotos((prev) => [...prev, ...photos])
+              }
+              onRemoveStagedPhoto={(photoId) =>
+                setBeforePhotos((prev) => prev.filter((p) => p.id !== photoId))
+              }
+              onReplaceStagedPhoto={(photoId, replacementUri) =>
+                setBeforePhotos((prev) =>
+                  prev.map((p) =>
+                    p.id === photoId ? { ...p, uri: replacementUri } : p
+                  )
+                )
+              }
+              disabled={isSubmitting}
+            />
+
+            <RepairPhotoStageSection
+              stage="AFTER_REPAIR"
+              savedImages={savedAfterImages}
+              stagedPhotos={afterPhotos}
+              onAddPhotos={(photos) =>
+                setAfterPhotos((prev) => [...prev, ...photos])
+              }
+              onRemoveStagedPhoto={(photoId) =>
+                setAfterPhotos((prev) => prev.filter((p) => p.id !== photoId))
+              }
+              onReplaceStagedPhoto={(photoId, replacementUri) =>
+                setAfterPhotos((prev) =>
+                  prev.map((p) =>
+                    p.id === photoId ? { ...p, uri: replacementUri } : p
+                  )
+                )
+              }
+              disabled={isSubmitting}
+            />
+
+            <View style={{ marginTop: spacing.xs }}>
+              <FieldButton
+                title="Submit for Admin Review"
+                variant="navy"
+                onPress={handleSubmitForReview}
+                isLoading={isSubmitting}
+                disabled={isSubmitting}
+              />
+            </View>
+            <Text style={styles.reviewFootnote}>
+              Final ticket approval and closure require Operations Admin review.
+            </Text>
+          </AppCard>
         ) : null}
 
-        {/* 7. Submitted Repair Summary */}
-        {ticket.resolution ? (
+        {/* Read-only Submitted Work Report & Photos when not IN_PROGRESS */}
+        {ticket.status !== 'IN_PROGRESS' && ticket.resolution ? (
           <AppCard variant="elevated" style={styles.card}>
-            <View style={styles.sectionHeaderRow}>
-              <View style={styles.sectionIconCircle}>
-                <Ionicons
-                  name="clipboard-outline"
-                  size={16}
-                  color={colors.navy[800]}
-                />
-              </View>
-              <Text style={styles.sectionTitle}>Submitted Repair Notes</Text>
+            <Text style={styles.sectionTitle}>Submitted Work Report</Text>
+            <View style={[styles.descBox, { marginTop: 0 }]}>
+              <Text style={styles.descLabel}>Repair Notes</Text>
+              <Text style={styles.descText}>
+                {ticket.resolution.technicianNotes}
+              </Text>
             </View>
-            <Text style={styles.descText}>{ticket.resolution.technicianNotes}</Text>
             {ticket.resolution.rootCause ? (
               <Text style={styles.metaNote}>
                 Root Cause: {ticket.resolution.rootCause}
@@ -624,69 +687,21 @@ export default function TechnicianJobDetailScreen() {
             {ticket.resolution.partsReplaced &&
             ticket.resolution.partsReplaced.length > 0 ? (
               <Text style={styles.metaNote}>
-                Parts: {ticket.resolution.partsReplaced.join(', ')}
+                Parts Replaced: {ticket.resolution.partsReplaced.join(', ')}
               </Text>
             ) : null}
           </AppCard>
         ) : null}
 
-        {/* 8. Service Lifecycle Timeline */}
-        <AppCard variant="elevated" style={styles.card}>
-          <View style={styles.sectionHeaderRow}>
-            <View style={styles.sectionIconCircle}>
-              <Ionicons
-                name="git-commit-outline"
-                size={16}
-                color={colors.navy[800]}
-              />
-            </View>
-            <Text style={styles.sectionTitle}>Job Progress Timeline</Text>
-          </View>
-          <TicketProgressTimeline
-            currentStatus={ticket.status}
-            dates={{
-              raisedAt: ticket.createdAt,
-              assignedAt: ticket.assignedAt || ticket.technician?.assignedAt,
-              inProgressAt: ticket.inProgressAt,
-              resolvedAt: ticket.resolvedAt || ticket.resolution?.resolvedAt,
-              closedAt: ticket.closedAt,
-              feedbackAt: ticket.feedback?.createdAt,
-            }}
-            hasTechnician={Boolean(ticket.technician)}
-            technicianName={ticket.technician?.name}
-            hasFeedback={Boolean(ticket.feedback)}
+        {ticket.status !== 'IN_PROGRESS' ? (
+          <BeforeAfterViewer
+            images={allRepairImages}
+            isPendingUpload={ticket.status === 'ASSIGNED'}
           />
-        </AppCard>
-
-        {/* 9. Activity Log */}
-        {ticket.updates && ticket.updates.length > 0 ? (
-          <AppCard variant="elevated" style={styles.card}>
-            <View style={styles.sectionHeaderRow}>
-              <View style={styles.sectionIconCircle}>
-                <Ionicons name="list-outline" size={16} color={colors.navy[800]} />
-              </View>
-              <Text style={styles.sectionTitle}>Activity Log</Text>
-            </View>
-            {ticket.updates.map((upd, idx) => (
-              <View
-                key={upd.id}
-                style={[
-                  styles.updateItem,
-                  idx < ticket.updates!.length - 1 && styles.updateItemBorder,
-                ]}
-              >
-                <View style={styles.updateTop}>
-                  <Text style={styles.updateTitle}>{upd.title}</Text>
-                  <Text style={styles.updateTime}>{formatRelativeTime(upd.timestamp)}</Text>
-                </View>
-                <Text style={styles.updateMsg}>{upd.message}</Text>
-              </View>
-            ))}
-          </AppCard>
         ) : null}
       </View>
 
-      {/* Customer Photo Modal */}
+      {/* Customer Photo Fullscreen Modal */}
       <Modal
         visible={Boolean(previewImageUrl)}
         transparent
@@ -697,6 +712,8 @@ export default function TechnicianJobDetailScreen() {
           <TouchableOpacity
             style={styles.photoModalClose}
             onPress={() => setPreviewImageUrl(null)}
+            accessibilityRole="button"
+            accessibilityLabel="Close photo preview"
           >
             <Ionicons name="close" size={24} color={colors.white} />
           </TouchableOpacity>
@@ -716,47 +733,11 @@ export default function TechnicianJobDetailScreen() {
 const styles = StyleSheet.create({
   scrollContent: {
     paddingBottom: spacing['4xl'],
-  },
-  topHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.surface,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border.default,
-  },
-  backBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.surfaceSubtle,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.border.default,
-    marginRight: spacing.sm,
-  },
-  headerCenter: {
-    flex: 1,
-  },
-  headerEyebrow: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: colors.text.secondary,
-  },
-  headerTicketNo: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.navy[800],
-  },
-  headerPills: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+    backgroundColor: colors.background,
   },
   body: {
-    padding: spacing.md,
+    paddingHorizontal: fieldLayout.screenPadding,
+    paddingTop: spacing.md,
   },
   successBanner: {
     flexDirection: 'row',
@@ -771,7 +752,7 @@ const styles = StyleSheet.create({
   },
   successBannerText: {
     flex: 1,
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '600',
     color: '#027A48',
   },
@@ -788,63 +769,49 @@ const styles = StyleSheet.create({
   },
   errorBannerText: {
     flex: 1,
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '600',
     color: '#B42318',
   },
   card: {
     marginBottom: spacing.md,
-    padding: spacing.md,
-    borderRadius: borderRadius.large,
-  },
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: spacing.sm,
-  },
-  sectionIconCircle: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: colors.navy[50],
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: spacing.xs + 2,
+    padding: fieldLayout.cardPadding,
+    borderRadius: fieldLayout.cardRadius,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    ...fieldCardShadow,
   },
   sectionTitle: {
-    fontSize: 14.5,
-    fontWeight: '700',
+    ...fieldTypography.sectionTitle,
     color: colors.navy[800],
-    flex: 1,
+    marginBottom: spacing.sm,
+  },
+  sectionSubtitle: {
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: colors.text.secondary,
+    marginTop: -4,
+    marginBottom: spacing.sm,
+  },
+  statusHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.sm,
+  },
+  statusNoteText: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: colors.text.secondary,
   },
   actionStack: {
     gap: spacing.sm,
   },
-  workflowNotice: {
-    backgroundColor: colors.navy[50],
-    borderRadius: borderRadius.medium,
-    padding: spacing.sm,
-  },
-  workflowNoticeText: {
-    fontSize: 12.5,
-    color: colors.navy[800],
-    lineHeight: 18,
-  },
-  inProgressBanner: {
+  actionBtnPair: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    backgroundColor: colors.gold[100],
-    borderWidth: 1,
-    borderColor: colors.gold[300],
-    borderRadius: borderRadius.medium,
-    padding: spacing.sm,
-  },
-  inProgressBannerText: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.gold[900],
+    gap: spacing.sm,
+    marginTop: spacing.xxs,
   },
   quickNoteRow: {
     flexDirection: 'row',
@@ -852,36 +819,44 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   inputLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.navy[800],
-    marginBottom: 4,
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.text.primary,
+    marginBottom: 5,
     marginTop: spacing.xs,
   },
   textInput: {
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: colors.border.default,
     borderRadius: borderRadius.medium,
-    paddingHorizontal: spacing.sm + 2,
+    paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs + 2,
-    fontSize: 13,
+    minHeight: 44,
+    fontSize: 14,
     color: colors.text.primary,
     backgroundColor: colors.surface,
+    marginBottom: spacing.xs,
+  },
+  inputErrorBorder: {
+    borderColor: colors.feedback.error,
+  },
+  inlineError: {
+    fontSize: 12,
+    color: colors.feedback.error,
+    marginTop: 2,
   },
   multilineInput: {
     minHeight: 88,
     paddingTop: spacing.sm,
   },
   reviewFootnote: {
-    fontSize: 11,
+    fontSize: 11.5,
     color: colors.text.muted,
     textAlign: 'center',
     marginTop: spacing.xs + 2,
+    lineHeight: 16,
   },
   reviewPendingBox: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
     backgroundColor: '#F4F3FF',
     borderWidth: 1,
     borderColor: '#D9D6FE',
@@ -895,41 +870,80 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   reviewPendingBody: {
-    fontSize: 12,
+    fontSize: 12.5,
     color: colors.text.primary,
-    lineHeight: 17,
+    lineHeight: 18,
   },
   completedBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
     backgroundColor: colors.feedback.successBg,
     borderWidth: 1,
     borderColor: colors.feedback.successBorder,
     borderRadius: borderRadius.medium,
-    padding: spacing.sm,
+    padding: spacing.sm + 2,
   },
   completedBoxText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#027A48',
   },
-  cardTitleRow: {
+  customerName: {
+    fontSize: 17,
+    lineHeight: 23,
+    fontWeight: '700',
+    color: colors.text.primary,
+  },
+  addressText: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: colors.text.secondary,
+    marginTop: 3,
+    marginBottom: spacing.sm + 2,
+  },
+  metaList: {
+    borderTopWidth: 1,
+    borderTopColor: colors.border.subtle,
+    paddingTop: spacing.xs,
+  },
+  metaRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: spacing.sm,
+    alignItems: 'flex-start',
+    paddingVertical: 7,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border.subtle,
+    gap: spacing.md,
   },
-  cardTitle: {
-    fontSize: 15.5,
-    fontWeight: '700',
-    color: colors.navy[800],
+  metaRowLast: {
+    borderBottomWidth: 0,
+  },
+  metaLabel: {
+    fontSize: 12.5,
+    color: colors.text.secondary,
+    fontWeight: '500',
+  },
+  metaValue: {
     flex: 1,
-    marginRight: spacing.xs,
+    textAlign: 'right',
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.text.primary,
   },
-  dateMeta: {
-    fontSize: 11.5,
-    color: colors.text.muted,
+  callBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 42,
+    marginTop: spacing.sm + 2,
+    borderRadius: borderRadius.medium,
+    backgroundColor: colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+  },
+  callBtnText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: colors.navy[800],
   },
   descBox: {
     backgroundColor: colors.surfaceSubtle,
@@ -937,39 +951,20 @@ const styles = StyleSheet.create({
     padding: spacing.sm + 2,
     borderWidth: 1,
     borderColor: colors.border.subtle,
-    marginBottom: spacing.sm,
+    marginTop: spacing.sm,
   },
   descLabel: {
-    fontSize: 10.5,
+    fontSize: 11,
     fontWeight: '700',
     color: colors.text.secondary,
     textTransform: 'uppercase',
+    letterSpacing: 0.4,
     marginBottom: 4,
   },
   descText: {
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 13.5,
+    lineHeight: 20,
     color: colors.text.primary,
-  },
-  metaGrid: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    paddingTop: spacing.xs,
-    borderTopWidth: 1,
-    borderTopColor: colors.border.subtle,
-  },
-  metaCell: {
-    flex: 1,
-  },
-  metaKey: {
-    fontSize: 10.5,
-    color: colors.text.secondary,
-  },
-  metaVal: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.navy[800],
-    marginTop: 1,
   },
   customerPhotosBlock: {
     marginTop: spacing.sm + 2,
@@ -979,7 +974,7 @@ const styles = StyleSheet.create({
   },
   photosRow: {
     flexDirection: 'row',
-    gap: spacing.xs,
+    gap: spacing.xs + 2,
   },
   photoThumbWrap: {
     width: 72,
@@ -993,97 +988,11 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
-  customerName: {
-    fontSize: 15.5,
-    fontWeight: '700',
-    color: colors.text.primary,
-  },
-  addressText: {
-    fontSize: 12.5,
-    color: colors.text.secondary,
-    lineHeight: 18,
-    marginTop: 3,
-    marginBottom: spacing.sm,
-  },
-  contactActionsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
-  },
-  contactChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: colors.surfaceSubtle,
-    borderWidth: 1,
-    borderColor: colors.border.default,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: borderRadius.small,
-  },
-  contactChipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.navy[800],
-  },
-  systemTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.text.primary,
-    marginBottom: spacing.xs,
-  },
-  specRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border.subtle,
-    gap: spacing.sm,
-  },
-  specRowLast: {
-    borderBottomWidth: 0,
-  },
-  specKey: {
-    fontSize: 12,
-    color: colors.text.secondary,
-  },
-  specVal: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.navy[800],
-    textAlign: 'right',
-    flex: 1,
-  },
   metaNote: {
-    fontSize: 12,
+    fontSize: 12.5,
+    lineHeight: 18,
     color: colors.text.secondary,
-    marginTop: 6,
-  },
-  updateItem: {
-    paddingVertical: spacing.xs + 2,
-  },
-  updateItemBorder: {
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border.subtle,
-  },
-  updateTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 2,
-  },
-  updateTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.navy[800],
-  },
-  updateTime: {
-    fontSize: 11,
-    color: colors.text.muted,
-  },
-  updateMsg: {
-    fontSize: 12,
-    color: colors.text.secondary,
-    lineHeight: 17,
+    marginTop: spacing.xs + 2,
   },
   photoModalOverlay: {
     flex: 1,

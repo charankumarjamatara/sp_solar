@@ -20,6 +20,7 @@ export default function TechnicianTabsLayout() {
 
         <View style={styles.tabContainer}>
           <Tabs
+            backBehavior="history"
             screenOptions={{
               headerShown: false,
               tabBarActiveTintColor: colors.navy[800],
@@ -91,10 +92,7 @@ export default function TechnicianTabsLayout() {
               listeners={{
                 tabPress: (e) => {
                   e.preventDefault();
-                  if (router.canDismiss()) {
-                    router.dismissAll();
-                  }
-                  router.replace('/(technician)/jobs' as any);
+                  router.navigate('/(technician)/jobs' as any);
                 },
               }}
             />
@@ -115,10 +113,7 @@ export default function TechnicianTabsLayout() {
               listeners={{
                 tabPress: (e) => {
                   e.preventDefault();
-                  if (router.canDismiss()) {
-                    router.dismissAll();
-                  }
-                  router.replace('/(technician)/reports' as any);
+                  router.navigate('/(technician)/reports' as any);
                 },
               }}
             />

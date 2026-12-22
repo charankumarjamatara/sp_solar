@@ -53,7 +53,7 @@ const REPORT_STATUS_META: Record<
 };
 
 export default function TechnicianReportDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, from } = useLocalSearchParams<{ id?: string; from?: string }>();
   const router = useRouter();
 
   const [report, setReport] = useState<TechnicianDailyReport | null>(null);
@@ -106,6 +106,10 @@ export default function TechnicianReportDetailScreen() {
   }, [id]);
 
   const handleBack = () => {
+    if (from === 'home') {
+      router.navigate('/(technician)' as any);
+      return;
+    }
     if (router.canGoBack()) {
       router.back();
     } else {
@@ -202,7 +206,14 @@ export default function TechnicianReportDetailScreen() {
                     style={styles.ticketBadge}
                     onPress={() => {
                       if (ticketId) {
-                        router.push(`/(technician)/jobs/${ticketId}` as any);
+                        router.push({
+                          pathname: '/(technician)/jobs/[id]',
+                          params: {
+                            id: ticketId,
+                            from: 'report',
+                            fromReportId: report.id,
+                          },
+                        } as any);
                       }
                     }}
                     disabled={!ticketId}

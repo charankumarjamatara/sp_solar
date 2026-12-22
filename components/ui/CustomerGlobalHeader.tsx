@@ -46,7 +46,7 @@ export const CustomerGlobalHeader: React.FC<CustomerGlobalHeaderProps> = ({
   const topPadding = Math.max(insets.top, Platform.OS === 'web' ? 8 : 4);
 
   const handleBrandPress = () => {
-    router.push('/(customer)');
+    router.navigate('/(customer)' as any);
   };
 
   return (

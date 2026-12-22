@@ -40,7 +40,11 @@ import {
 } from '../../../constants/fieldTheme';
 
 export default function TechnicianJobDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, from, fromReportId } = useLocalSearchParams<{
+    id?: string;
+    from?: string;
+    fromReportId?: string;
+  }>();
   const router = useRouter();
   const actionLockRef = useRef(false);
 
@@ -112,6 +116,17 @@ export default function TechnicianJobDetailScreen() {
   }, [id]);
 
   const handleBack = () => {
+    if (from === 'home') {
+      router.navigate('/(technician)' as any);
+      return;
+    }
+    if (from === 'report' && fromReportId) {
+      router.navigate({
+        pathname: '/(technician)/reports/[id]',
+        params: { id: fromReportId },
+      } as any);
+      return;
+    }
     if (router.canGoBack()) {
       router.back();
     } else {

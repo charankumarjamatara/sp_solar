@@ -43,7 +43,20 @@ const RATING_DESCRIPTIONS: Record<number, { label: string; description: string }
 export default function TicketFeedbackScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const { ticket, isLoading, error, refresh } = useTicketDetails(id);
+  const { ticket, isLoading, error, retry } = useTicketDetails(id);
+
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else if (ticket?.id) {
+      router.replace({
+        pathname: '/(customer)/tickets/[id]',
+        params: { id: ticket.id },
+      } as any);
+    } else {
+      router.replace('/(customer)/tickets' as any);
+    }
+  };
 
   // Form State
   const [rating, setRating] = useState<number>(0);
@@ -64,19 +77,19 @@ export default function TicketFeedbackScreen() {
         headerProps={{
           title: 'Rate Your Experience',
           showBack: true,
-          onBack: () => router.back(),
+          onBack: handleBack,
         }}
       >
         <View style={styles.stateWrapper}>
           <ErrorView
             title="Ticket not found"
             message={error || 'Unable to retrieve ticket information.'}
-            onRetry={refresh}
+            onRetry={retry}
           />
           <AppButton
             title="Back to My Tickets"
             variant="outline"
-            onPress={() => router.push('/(customer)/tickets')}
+            onPress={() => router.replace('/(customer)/tickets' as any)}
             style={styles.stateButton}
           />
         </View>
@@ -93,7 +106,7 @@ export default function TicketFeedbackScreen() {
           title: 'Rate Your Experience',
           subtitle: `#${ticket.ticketNumber || ticket.id.slice(0, 8)}`,
           showBack: true,
-          onBack: () => router.back(),
+          onBack: handleBack,
         }}
         contentContainerStyle={styles.contentContainer}
       >
@@ -118,7 +131,7 @@ export default function TicketFeedbackScreen() {
             <AppButton
               title="Return to Ticket Details"
               variant="primary"
-              onPress={() => router.back()}
+              onPress={handleBack}
               style={styles.stateButton}
             />
           </AppCard>
@@ -174,7 +187,7 @@ export default function TicketFeedbackScreen() {
           title: 'Service Feedback',
           subtitle: `#${ticket.ticketNumber || ticket.id.slice(0, 8)}`,
           showBack: true,
-          onBack: () => router.back(),
+          onBack: handleBack,
         }}
         contentContainerStyle={styles.contentContainer}
       >
@@ -276,7 +289,7 @@ export default function TicketFeedbackScreen() {
         title: 'Rate Your Service Experience',
         subtitle: `#${ticket.ticketNumber || ticket.id.slice(0, 8)}`,
         showBack: true,
-        onBack: () => router.back(),
+        onBack: handleBack,
       }}
       contentContainerStyle={styles.contentContainer}
     >

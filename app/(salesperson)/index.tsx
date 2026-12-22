@@ -74,7 +74,11 @@ export default function SalespersonDashboardScreen() {
       statusBg: statusMeta.bg,
       statusText: statusMeta.text,
       statusBorder: statusMeta.border,
-      onPress: () => router.push(`/(salesperson)/leads/${act.leadId}` as any),
+      onPress: () =>
+        router.push({
+          pathname: '/(salesperson)/leads/[id]',
+          params: { id: act.leadId, from: 'home' },
+        } as any),
     };
   });
 

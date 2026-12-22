@@ -42,15 +42,34 @@ const getCategoryIcon = (category?: string, label?: string): keyof typeof Ionico
 };
 
 export default function TicketDetailsScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, from } = useLocalSearchParams<{
+    id?: string | string[];
+    from?: string;
+  }>();
   const router = useRouter();
-  const { ticket, isLoading, isRefreshing, error, refresh } = useTicketDetails(id);
+  const { ticket, isLoading, isRefreshing, error, refresh, retry } = useTicketDetails(id);
 
   // Modal preview for customer attached photos
   const [selectedCustomerImage, setSelectedCustomerImage] = useState<string | null>(null);
 
   // Customer care support modal
   const [showSupportModal, setShowSupportModal] = useState(false);
+
+  const handleBack = () => {
+    if (from === 'home') {
+      router.navigate('/(customer)' as any);
+      return;
+    }
+    if (from === 'notifications') {
+      router.navigate('/(customer)/notifications' as any);
+      return;
+    }
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/(customer)/tickets' as any);
+    }
+  };
 
   if (isLoading && !isRefreshing) {
     return <LoadingView message="Loading ticket details..." />;
@@ -63,18 +82,22 @@ export default function TicketDetailsScreen() {
         headerProps={{
           title: 'Service Request Details',
           showBack: true,
-          onBack: () => router.push('/(customer)/tickets'),
+          onBack: handleBack,
         }}
       >
         <View style={styles.errorContainer}>
           <ErrorView
-            message={error || 'Unable to find this service request. The ticket may have been archived or the ID is invalid.'}
-            onRetry={refresh}
+            message={
+              error ||
+              'Unable to find this service request. The ticket may have been archived or the ID is invalid.'
+            }
+            onRetry={retry}
+            style={styles.errorView}
           />
           <AppButton
             title="Return to My Tickets"
             variant="outline"
-            onPress={() => router.push('/(customer)/tickets')}
+            onPress={() => router.replace('/(customer)/tickets' as any)}
             style={styles.backButton}
           />
         </View>
@@ -82,8 +105,9 @@ export default function TicketDetailsScreen() {
     );
   }
 
-  const customerImages = ticket.images.filter((img) => img.stage === 'CUSTOMER_ISSUE');
-  const technicianImages = ticket.images.filter(
+  const allImages = Array.isArray(ticket.images) ? ticket.images : [];
+  const customerImages = allImages.filter((img) => img.stage === 'CUSTOMER_ISSUE');
+  const technicianImages = allImages.filter(
     (img) => img.stage === 'BEFORE_REPAIR' || img.stage === 'AFTER_REPAIR'
   );
 
@@ -103,7 +127,7 @@ export default function TicketDetailsScreen() {
         <View style={styles.headerTopRow}>
           <TouchableOpacity
             style={styles.backCircleBtn}
-            onPress={() => router.back()}
+            onPress={handleBack}
             accessibilityRole="button"
             accessibilityLabel="Go back to tickets"
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
@@ -754,11 +778,17 @@ const styles = StyleSheet.create({
 
   /* Error State Container */
   errorContainer: {
+    flex: 1,
     padding: spacing.xl,
     alignItems: 'center',
+    justifyContent: 'center',
+  },
+  errorView: {
+    flex: 0,
+    padding: 0,
   },
   backButton: {
-    marginTop: spacing.lg,
+    marginTop: spacing.md,
     width: '100%',
   },
 });

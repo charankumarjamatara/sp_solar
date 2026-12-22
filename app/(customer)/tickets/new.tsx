@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View,
   StyleSheet,
@@ -8,7 +8,7 @@ import {
   ScrollView,
   Platform,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { ScreenWrapper } from '../../../components/common/ScreenWrapper';
@@ -78,6 +78,8 @@ const MAX_DESC_LENGTH = 500;
 
 export default function RaiseIssueScreen() {
   const router = useRouter();
+  const { from } = useLocalSearchParams<{ from?: string }>();
+  const backLockRef = useRef(false);
 
   // Form State
   const [selectedCategoryItem, setSelectedCategoryItem] = useState<IssueCategoryItem | null>(null);
@@ -106,6 +108,36 @@ export default function RaiseIssueScreen() {
     Boolean(selectedCategoryItem) &&
     title.trim().length >= 3 &&
     description.trim().length >= 10;
+
+  const resetFormState = () => {
+    setSelectedCategoryItem(null);
+    setTitle('');
+    setDescription('');
+    setErrors({});
+    setCreatedTicket(null);
+    setFallbackTicketId('');
+    setViewState('FORM');
+  };
+
+  const handleBack = () => {
+    if (backLockRef.current) return;
+    backLockRef.current = true;
+    try {
+      if (from === 'tickets') {
+        router.navigate('/(customer)/tickets' as any);
+      } else if (from === 'home') {
+        router.navigate('/(customer)' as any);
+      } else if (router.canGoBack()) {
+        router.back();
+      } else {
+        router.replace('/(customer)' as any);
+      }
+    } finally {
+      setTimeout(() => {
+        backLockRef.current = false;
+      }, 250);
+    }
+  };
 
   const handleCategorySelect = (item: IssueCategoryItem) => {
     setSelectedCategoryItem(item);
@@ -211,14 +243,24 @@ export default function RaiseIssueScreen() {
               title="View Ticket Details"
               variant="primary"
               size="lg"
-              onPress={() => router.replace(`/(customer)/tickets/${createdTicket.id}`)}
+              onPress={() => {
+                const targetId = createdTicket.id;
+                resetFormState();
+                router.replace({
+                  pathname: '/(customer)/tickets/[id]',
+                  params: { id: targetId, from: from === 'tickets' ? undefined : 'home' },
+                } as any);
+              }}
               style={styles.actionBtn}
             />
             <AppButton
               title="Return to Dashboard"
               variant="outline"
               size="md"
-              onPress={() => router.push('/(customer)')}
+              onPress={() => {
+                resetFormState();
+                router.replace('/(customer)' as any);
+              }}
               style={styles.actionBtn}
             />
           </View>
@@ -275,7 +317,7 @@ export default function RaiseIssueScreen() {
         <View style={styles.introTopRow}>
           <TouchableOpacity
             style={styles.backCircleBtn}
-            onPress={() => router.back()}
+            onPress={handleBack}
             accessibilityRole="button"
             accessibilityLabel="Go back"
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}

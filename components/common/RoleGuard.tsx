@@ -1,6 +1,7 @@
-import React, { useEffect } from 'react';
-import { useRouter } from 'expo-router';
+import React from 'react';
+import { Redirect } from 'expo-router';
 import { UserRole } from '../../types';
+import { isValidUserRole } from '../../constants/authRoles';
 import { useAuth } from '../../hooks/useAuth';
 import { LoadingView } from '../ui/LoadingState';
 
@@ -24,29 +25,22 @@ export const getDefaultRouteForRole = (role: UserRole | null): string => {
 
 /**
  * Role-based route protection wrapper.
- * Ensures unauthenticated sessions return to login and prevents cross-role route access.
+ * Uses declarative Expo Router Redirects to avoid duplicate router.replace() races
+ * on logout or cross-role navigation.
  */
 export const RoleGuard: React.FC<RoleGuardProps> = ({ allowedRoles, children }) => {
-  const router = useRouter();
   const { isAuthenticated, isLoading, role } = useAuth();
 
-  const isAuthorized = Boolean(isAuthenticated && role && allowedRoles.includes(role));
-
-  useEffect(() => {
-    if (isLoading) return;
-
-    if (!isAuthenticated) {
-      router.replace('/(auth)/select-role' as any);
-      return;
-    }
-
-    if (role && !allowedRoles.includes(role)) {
-      router.replace(getDefaultRouteForRole(role) as any);
-    }
-  }, [isLoading, isAuthenticated, role, allowedRoles, router]);
-
-  if (isLoading || !isAuthorized) {
+  if (isLoading) {
     return <LoadingView message="Verifying workspace access..." color="navy" />;
+  }
+
+  if (!isAuthenticated || !isValidUserRole(role)) {
+    return <Redirect href={'/(auth)/select-role' as any} />;
+  }
+
+  if (!allowedRoles.includes(role)) {
+    return <Redirect href={getDefaultRouteForRole(role) as any} />;
   }
 
   return <>{children}</>;

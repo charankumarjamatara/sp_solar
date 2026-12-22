@@ -40,7 +40,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
     } else if (router.canGoBack()) {
       router.back();
     } else {
-      router.push('/(customer)');
+      router.replace('/(customer)' as any);
     }
   };
 

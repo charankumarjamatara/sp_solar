@@ -1,12 +1,13 @@
 import { apiClient } from '../api/client';
 import { secureStorage } from '../storage/secureStorage';
-import { APP_CONFIG } from '../../config';
+import { APP_CONFIG, env } from '../../config';
 import { AUTH_ROLE_MAP, isValidUserRole } from '../../constants/authRoles';
 import {
   AdminProfile,
   AuthSession,
   Customer,
   LoginCredentials,
+  MobileUserRole,
   SalespersonProfile,
   TechnicianProfile,
   UserRole,
@@ -14,6 +15,27 @@ import {
 import { DEMO_USER_ACCOUNTS } from './mockCredentials';
 
 const SESSION_DURATION_SECONDS = 86400; // 24 hours for demonstration session persistence
+
+export interface RestoredAuthSession {
+  token: string;
+  role: MobileUserRole;
+  customer: Customer | null;
+  technicianUser: TechnicianProfile | null;
+  salespersonUser: SalespersonProfile | null;
+}
+
+const isValidProfileEntity = (
+  value: unknown
+): value is { id: string; name: string } => {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.id === 'string' &&
+    candidate.id.trim().length > 0 &&
+    typeof candidate.name === 'string' &&
+    candidate.name.trim().length > 0
+  );
+};
 
 class AuthService {
   /**
@@ -26,94 +48,209 @@ class AuthService {
     const trimmedUsername = (credentials.username || '').trim().toLowerCase();
     const password = credentials.password || '';
 
+    if (!trimmedUsername || !password) {
+      throw new Error('Username and password are required.');
+    }
+
     // Simulate network delay for realistic UI transition
-    await new Promise(resolve => setTimeout(resolve, 600));
+    await new Promise((resolve) => setTimeout(resolve, 450));
 
     // Match against demonstration accounts fixture
     const matched = DEMO_USER_ACCOUNTS.find(
-      acc => acc.username.toLowerCase() === trimmedUsername && acc.password === password
+      (acc) =>
+        acc.username.toLowerCase() === trimmedUsername && acc.password === password
     );
 
     if (!matched) {
-      throw new Error('Invalid username or password. Please verify your credentials and try again.');
+      throw new Error(
+        'Invalid username or password. Please verify your credentials and try again.'
+      );
     }
 
     // Admin portal is no longer part of the mobile app (planned as separate web application).
     if (!isValidUserRole(matched.role)) {
-      throw new Error('This account type is not supported in the mobile application.');
+      throw new Error(
+        'This account type is not supported in the mobile application.'
+      );
     }
 
     // Critical Role Verification: Do not trust the UI-selected role blindly.
     if (credentials.expectedRole && matched.role !== credentials.expectedRole) {
-      const expectedLabel =
-        isValidUserRole(credentials.expectedRole)
-          ? AUTH_ROLE_MAP[credentials.expectedRole].loginTitle
-          : credentials.expectedRole;
+      const expectedLabel = isValidUserRole(credentials.expectedRole)
+        ? AUTH_ROLE_MAP[credentials.expectedRole].loginTitle
+        : credentials.expectedRole;
       throw new Error(
         `These credentials are not authorized for ${expectedLabel}. Please return to role selection and choose the matching account type.`
       );
     }
 
-    const entityId =
-      matched.customer?.id ||
-      matched.technicianUser?.id ||
-      matched.salespersonUser?.id ||
-      'user';
+    const matchedProfile =
+      matched.role === 'CUSTOMER'
+        ? matched.customer
+        : matched.role === 'TECHNICIAN'
+          ? matched.technicianUser
+          : matched.salespersonUser;
+
+    if (!isValidProfileEntity(matchedProfile)) {
+      throw new Error(
+        'Account profile data is incomplete. Please contact support.'
+      );
+    }
+
     const expiresAt = Date.now() + SESSION_DURATION_SECONDS * 1000;
     const session: AuthSession = {
-      accessToken: `mock-jwt-token-${Date.now()}-${entityId}`,
+      accessToken: `mock-jwt-token-${Date.now()}-${matchedProfile.id}`,
       refreshToken: `mock-refresh-token-${Date.now()}`,
       expiresIn: SESSION_DURATION_SECONDS,
       role: matched.role,
-      customer: matched.customer ?? null,
+      customer: matched.role === 'CUSTOMER' ? (matched.customer ?? null) : null,
       adminUser: null,
-      technicianUser: matched.technicianUser ?? null,
-      salespersonUser: matched.salespersonUser ?? null,
+      technicianUser:
+        matched.role === 'TECHNICIAN' ? (matched.technicianUser ?? null) : null,
+      salespersonUser:
+        matched.role === 'SALESPERSON'
+          ? (matched.salespersonUser ?? null)
+          : null,
     };
 
-    if (session.accessToken) {
-      await secureStorage.setItem(APP_CONFIG.storageKeys.authToken, session.accessToken);
-    }
-    if (session.refreshToken) {
-      await secureStorage.setItem(
-        APP_CONFIG.storageKeys.refreshToken,
-        session.refreshToken
-      );
-    }
-    await secureStorage.setItem(APP_CONFIG.storageKeys.userRole, session.role);
-    await secureStorage.setItem(APP_CONFIG.storageKeys.sessionExpiresAt, String(expiresAt));
-
-    if (session.customer) {
-      await secureStorage.setItem(
-        APP_CONFIG.storageKeys.userSession,
-        JSON.stringify(session.customer)
-      );
-    } else {
-      await secureStorage.removeItem(APP_CONFIG.storageKeys.userSession);
+    if (!session.accessToken) {
+      throw new Error('Failed to create session token. Please try again.');
     }
 
-    // Always remove any stale admin session key on mobile login
-    await secureStorage.removeItem(APP_CONFIG.storageKeys.adminSession);
+    // Persist atomically: clear any previous account keys first and roll back on failure
+    // so switching accounts can never reuse stale data or leave a partial session.
+    try {
+      await this.clearLocalSession();
 
-    if (session.technicianUser) {
       await secureStorage.setItem(
-        APP_CONFIG.storageKeys.technicianSession,
-        JSON.stringify(session.technicianUser)
+        APP_CONFIG.storageKeys.authToken,
+        session.accessToken
       );
-    } else {
-      await secureStorage.removeItem(APP_CONFIG.storageKeys.technicianSession);
-    }
+      if (session.refreshToken) {
+        await secureStorage.setItem(
+          APP_CONFIG.storageKeys.refreshToken,
+          session.refreshToken
+        );
+      }
+      await secureStorage.setItem(APP_CONFIG.storageKeys.userRole, session.role);
+      await secureStorage.setItem(
+        APP_CONFIG.storageKeys.sessionExpiresAt,
+        String(expiresAt)
+      );
 
-    if (session.salespersonUser) {
-      await secureStorage.setItem(
-        APP_CONFIG.storageKeys.salespersonSession,
-        JSON.stringify(session.salespersonUser)
+      if (session.customer) {
+        await secureStorage.setItem(
+          APP_CONFIG.storageKeys.userSession,
+          JSON.stringify(session.customer)
+        );
+      } else if (session.technicianUser) {
+        await secureStorage.setItem(
+          APP_CONFIG.storageKeys.technicianSession,
+          JSON.stringify(session.technicianUser)
+        );
+      } else if (session.salespersonUser) {
+        await secureStorage.setItem(
+          APP_CONFIG.storageKeys.salespersonSession,
+          JSON.stringify(session.salespersonUser)
+        );
+      }
+    } catch (storageError) {
+      await this.clearLocalSession();
+      throw new Error(
+        storageError instanceof Error
+          ? `Unable to save login session: ${storageError.message}`
+          : 'Unable to save login session. Please try again.'
       );
-    } else {
-      await secureStorage.removeItem(APP_CONFIG.storageKeys.salespersonSession);
     }
 
     return session;
+  }
+
+  /**
+   * Restore and strictly validate any persisted mobile session.
+   * Clears expired, corrupted, incomplete, or unsupported (e.g. legacy ADMIN) sessions.
+   */
+  async restoreSession(): Promise<RestoredAuthSession | null> {
+    const [
+      storedToken,
+      storedRole,
+      isExpired,
+      cachedCustomer,
+      cachedTechnician,
+      cachedSalesperson,
+    ] = await Promise.all([
+      this.getStoredToken(),
+      this.getStoredRole(),
+      this.isSessionExpired(),
+      this.getCachedCustomer(),
+      this.getCachedTechnicianUser(),
+      this.getCachedSalespersonUser(),
+    ]);
+
+    if (!storedToken || !storedToken.trim()) {
+      // Clean up any orphaned profile/role keys if token is absent
+      if (storedRole || cachedCustomer || cachedTechnician || cachedSalesperson) {
+        await this.clearLocalSession();
+      }
+      return null;
+    }
+
+    if (isExpired || !isValidUserRole(storedRole)) {
+      await this.clearLocalSession();
+      return null;
+    }
+
+    if (storedRole === 'CUSTOMER' && isValidProfileEntity(cachedCustomer)) {
+      if (cachedTechnician || cachedSalesperson) {
+        await Promise.all([
+          secureStorage.removeItem(APP_CONFIG.storageKeys.technicianSession),
+          secureStorage.removeItem(APP_CONFIG.storageKeys.salespersonSession),
+        ]);
+      }
+      return {
+        token: storedToken,
+        role: 'CUSTOMER',
+        customer: cachedCustomer,
+        technicianUser: null,
+        salespersonUser: null,
+      };
+    }
+
+    if (storedRole === 'TECHNICIAN' && isValidProfileEntity(cachedTechnician)) {
+      if (cachedCustomer || cachedSalesperson) {
+        await Promise.all([
+          secureStorage.removeItem(APP_CONFIG.storageKeys.userSession),
+          secureStorage.removeItem(APP_CONFIG.storageKeys.salespersonSession),
+        ]);
+      }
+      return {
+        token: storedToken,
+        role: 'TECHNICIAN',
+        customer: null,
+        technicianUser: cachedTechnician,
+        salespersonUser: null,
+      };
+    }
+
+    if (storedRole === 'SALESPERSON' && isValidProfileEntity(cachedSalesperson)) {
+      if (cachedCustomer || cachedTechnician) {
+        await Promise.all([
+          secureStorage.removeItem(APP_CONFIG.storageKeys.userSession),
+          secureStorage.removeItem(APP_CONFIG.storageKeys.technicianSession),
+        ]);
+      }
+      return {
+        token: storedToken,
+        role: 'SALESPERSON',
+        customer: null,
+        technicianUser: null,
+        salespersonUser: cachedSalesperson,
+      };
+    }
+
+    // Mismatched or incomplete session -> clear safely
+    await this.clearLocalSession();
+    return null;
   }
 
   /**
@@ -202,7 +339,9 @@ class AuthService {
    */
   async logout(): Promise<void> {
     try {
-      await apiClient.post('/auth/logout');
+      if (!env.useMockApi) {
+        await apiClient.post('/auth/logout');
+      }
     } catch {
       // Continue clearing local storage even if API call fails
     } finally {
@@ -211,13 +350,14 @@ class AuthService {
   }
 
   /**
-   * Check if stored session has expired (returns false if legacy session has no expiry key)
+   * Check if stored session has expired.
+   * Missing or invalid expiry values are treated as expired so incomplete sessions are cleared.
    */
   async isSessionExpired(): Promise<boolean> {
     const raw = await secureStorage.getItem(APP_CONFIG.storageKeys.sessionExpiresAt);
-    if (!raw) return false;
+    if (!raw) return true;
     const expiresAt = Number(raw);
-    if (!Number.isFinite(expiresAt)) return true;
+    if (!Number.isFinite(expiresAt) || expiresAt <= 0) return true;
     return Date.now() > expiresAt;
   }
 
@@ -229,7 +369,7 @@ class AuthService {
   }
 
   /**
-   * Get stored user role (defaults to CUSTOMER for legacy cached customer sessions)
+   * Get stored user role (only valid mobile roles are returned)
    */
   async getStoredRole(): Promise<UserRole | null> {
     const role = await secureStorage.getItem(APP_CONFIG.storageKeys.userRole);
@@ -246,7 +386,8 @@ class AuthService {
     const data = await secureStorage.getItem(APP_CONFIG.storageKeys.userSession);
     if (!data) return null;
     try {
-      return JSON.parse(data) as Customer;
+      const parsed: unknown = JSON.parse(data);
+      return isValidProfileEntity(parsed) ? (parsed as Customer) : null;
     } catch {
       return null;
     }
@@ -259,7 +400,8 @@ class AuthService {
     const data = await secureStorage.getItem(APP_CONFIG.storageKeys.adminSession);
     if (!data) return null;
     try {
-      return JSON.parse(data) as AdminProfile;
+      const parsed: unknown = JSON.parse(data);
+      return isValidProfileEntity(parsed) ? (parsed as AdminProfile) : null;
     } catch {
       return null;
     }
@@ -272,7 +414,8 @@ class AuthService {
     const data = await secureStorage.getItem(APP_CONFIG.storageKeys.technicianSession);
     if (!data) return null;
     try {
-      return JSON.parse(data) as TechnicianProfile;
+      const parsed: unknown = JSON.parse(data);
+      return isValidProfileEntity(parsed) ? (parsed as TechnicianProfile) : null;
     } catch {
       return null;
     }
@@ -285,7 +428,8 @@ class AuthService {
     const data = await secureStorage.getItem(APP_CONFIG.storageKeys.salespersonSession);
     if (!data) return null;
     try {
-      return JSON.parse(data) as SalespersonProfile;
+      const parsed: unknown = JSON.parse(data);
+      return isValidProfileEntity(parsed) ? (parsed as SalespersonProfile) : null;
     } catch {
       return null;
     }

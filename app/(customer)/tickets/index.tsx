@@ -217,7 +217,12 @@ export default function MyTicketsScreen() {
         <TouchableOpacity
           style={styles.raiseHeaderButton}
           activeOpacity={0.8}
-          onPress={() => router.push('/(customer)/raise-issue')}
+          onPress={() =>
+            router.push({
+              pathname: '/(customer)/raise-issue',
+              params: { from: 'tickets' },
+            } as any)
+          }
           accessibilityRole="button"
           accessibilityLabel="Raise new ticket"
         >
@@ -360,7 +365,12 @@ export default function MyTicketsScreen() {
         </Text>
         <TouchableOpacity
           style={styles.emptyActionButtonPrimary}
-          onPress={() => router.push('/(customer)/raise-issue')}
+          onPress={() =>
+            router.push({
+              pathname: '/(customer)/raise-issue',
+              params: { from: 'tickets' },
+            } as any)
+          }
           activeOpacity={0.8}
         >
           <Ionicons name="add" size={18} color={colors.navy[900]} style={{ marginRight: 4 }} />
@@ -379,7 +389,12 @@ export default function MyTicketsScreen() {
           <TicketCard
             ticket={item}
             customerName={customer?.name}
-            onPress={() => router.push(`/(customer)/tickets/${item.id}`)}
+            onPress={() =>
+              router.push({
+                pathname: '/(customer)/tickets/[id]',
+                params: { id: item.id },
+              } as any)
+            }
           />
         )}
         ListHeaderComponent={renderListHeader}

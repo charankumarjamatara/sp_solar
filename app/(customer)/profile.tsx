@@ -6,7 +6,6 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
 import { AppAvatar } from '../../components/ui/AppAvatar';
@@ -36,7 +35,6 @@ const formatAddress = (addr?: Partial<CustomerAddress>): string => {
 };
 
 export default function CustomerProfileScreen() {
-  const router = useRouter();
   const { customer, logout, isLoading: isAuthLoading } = useAuth();
 
   const [dashboardInstallation, setDashboardInstallation] =
@@ -66,10 +64,11 @@ export default function CustomerProfileScreen() {
     if (logoutLockRef.current || isLoggingOut) return;
     logoutLockRef.current = true;
     setIsLoggingOut(true);
+    // Dismiss the native Modal before RoleGuard swaps out the portal navigator
+    setShowLogoutConfirm(false);
     try {
       await logout();
-      setShowLogoutConfirm(false);
-      router.replace('/(auth)/select-role' as any);
+      // RoleGuard handles the single declarative redirect to /(auth)/select-role
     } catch {
       logoutLockRef.current = false;
       setIsLoggingOut(false);

@@ -97,7 +97,7 @@ const formatCustomerTypeLabel = (propertyType: PropertyType): string => {
 };
 
 export default function SalespersonLeadDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, from } = useLocalSearchParams<{ id?: string; from?: string }>();
   const router = useRouter();
   const actionLockRef = useRef(false);
 
@@ -177,6 +177,10 @@ export default function SalespersonLeadDetailScreen() {
   }, [id]);
 
   const handleBack = () => {
+    if (from === 'home') {
+      router.navigate('/(salesperson)' as any);
+      return;
+    }
     if (router.canGoBack()) {
       router.back();
     } else {

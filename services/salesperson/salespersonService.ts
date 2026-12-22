@@ -14,14 +14,14 @@ import { operationsStore } from '../shared/operationsStore';
 /**
  * Allowed Salesperson Lead Workflow Transitions:
  * NEW -> CONTACTED -> FOLLOW_UP -> QUALIFIED -> CONVERTED
- * Plus LOST and REJECTED from active stages.
+ * Plus direct CONVERTED, LOST, and REJECTED from any active stage.
  */
 export const ALLOWED_LEAD_TRANSITIONS: Record<LeadStatus, LeadStatus[]> = {
-  NEW: ['CONTACTED', 'LOST', 'REJECTED'],
-  CONTACTED: ['FOLLOW_UP', 'LOST', 'REJECTED'],
-  FOLLOW_UP: ['QUALIFIED', 'LOST', 'REJECTED'],
+  NEW: ['CONTACTED', 'CONVERTED', 'LOST', 'REJECTED'],
+  CONTACTED: ['FOLLOW_UP', 'CONVERTED', 'LOST', 'REJECTED'],
+  FOLLOW_UP: ['QUALIFIED', 'CONVERTED', 'LOST', 'REJECTED'],
   QUALIFIED: ['CONVERTED', 'LOST', 'REJECTED'],
-  SITE_SURVEY: ['QUALIFIED', 'QUOTED', 'FOLLOW_UP', 'LOST', 'REJECTED'],
+  SITE_SURVEY: ['QUALIFIED', 'QUOTED', 'FOLLOW_UP', 'CONVERTED', 'LOST', 'REJECTED'],
   QUOTED: ['CONVERTED', 'FOLLOW_UP', 'LOST', 'REJECTED'],
   CONVERTED: [],
   LOST: [],

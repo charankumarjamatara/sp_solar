@@ -42,8 +42,8 @@ const toCustomerTicket = (ticket: AdminTicket): Ticket => ({
   customerId: ticket.customerId,
   installationId: ticket.installationId,
   technician: ticket.technician ? { ...ticket.technician } : undefined,
-  images: [...ticket.images],
-  updates: ticket.updates ? [...ticket.updates] : [],
+  images: Array.isArray(ticket.images) ? [...ticket.images] : [],
+  updates: Array.isArray(ticket.updates) ? [...ticket.updates] : [],
   resolution: ticket.resolution ? { ...ticket.resolution } : undefined,
   feedback: ticket.feedback ? { ...ticket.feedback } : undefined,
   createdAt: ticket.createdAt,
@@ -55,6 +55,47 @@ const toCustomerTicket = (ticket: AdminTicket): Ticket => ({
 });
 
 class TicketService {
+  private cachedCustomerId: string | null = null;
+  private ticketCache = new Map<string, Ticket>();
+
+  private syncCacheCustomer(customerId: string): void {
+    if (this.cachedCustomerId !== customerId) {
+      this.ticketCache.clear();
+      this.cachedCustomerId = customerId;
+    }
+  }
+
+  private cacheTicket(customerId: string, ticket: Ticket): void {
+    this.syncCacheCustomer(customerId);
+    this.ticketCache.set(ticket.id.toLowerCase(), ticket);
+    if (ticket.ticketNumber) {
+      this.ticketCache.set(ticket.ticketNumber.toLowerCase(), ticket);
+    }
+  }
+
+  /**
+   * Synchronously read an already-authorized ticket from the in-memory session cache
+   * so Ticket Details renders instantly when opened from Home, Tickets, or Alerts.
+   * Ownership is always re-verified in the background by getTicketById().
+   */
+  getCachedTicket(ticketId: string): Ticket | null {
+    if (!this.cachedCustomerId || !ticketId) return null;
+    const normalized = ticketId.trim().replace(/^#/, '').toLowerCase();
+    const cached = this.ticketCache.get(normalized);
+    return cached
+      ? {
+          ...cached,
+          images: [...cached.images],
+          updates: cached.updates ? [...cached.updates] : [],
+        }
+      : null;
+  }
+
+  clearCache(): void {
+    this.cachedCustomerId = null;
+    this.ticketCache.clear();
+  }
+
   private async requireAuthenticatedCustomer(): Promise<AdminCustomer> {
     const [role, cachedCustomer] = await Promise.all([
       authService.getStoredRole(),
@@ -106,6 +147,8 @@ class TicketService {
     );
 
     const items = filtered.map(toCustomerTicket);
+    this.syncCacheCustomer(activeCustomer.id);
+    items.forEach((item) => this.cacheTicket(activeCustomer.id, item));
     return {
       items,
       total: items.length,
@@ -119,9 +162,12 @@ class TicketService {
    * Fetch a single ticket by its unique identifier
    */
   async getTicketById(ticketId: string): Promise<Ticket> {
-    await new Promise((resolve) => setTimeout(resolve, 160));
     const activeCustomer = await this.requireAuthenticatedCustomer();
-    const normalized = ticketId.replace(/^#/, '').toLowerCase();
+    const cleanedId = (ticketId || '').trim();
+    if (!cleanedId) {
+      throw new Error('Invalid or missing service request ID.');
+    }
+    const normalized = cleanedId.replace(/^#/, '').toLowerCase();
     const ticket = operationsStore.tickets.find(
       (t) =>
         t.id.toLowerCase() === normalized ||
@@ -131,7 +177,9 @@ class TicketService {
     if (resolveCustomerStoreId(ticket.customerId) !== activeCustomer.id) {
       throw new Error('Access denied: You can only view your own service tickets.');
     }
-    return toCustomerTicket(ticket);
+    const mapped = toCustomerTicket(ticket);
+    this.cacheTicket(activeCustomer.id, mapped);
+    return mapped;
   }
 
   /**

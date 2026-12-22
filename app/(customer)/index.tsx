@@ -282,7 +282,12 @@ export default function CustomerHomeScreen() {
             <TouchableOpacity
               style={styles.metricColumn}
               activeOpacity={0.7}
-              onPress={() => router.push({ pathname: '/(customer)/tickets', params: { status: 'ALL' } })}
+              onPress={() =>
+                router.navigate({
+                  pathname: '/(customer)/tickets',
+                  params: { status: 'ALL' },
+                } as any)
+              }
               accessibilityRole="button"
               accessibilityLabel={`Total tickets: ${serviceMetrics.total}`}
             >
@@ -297,7 +302,12 @@ export default function CustomerHomeScreen() {
             <TouchableOpacity
               style={styles.metricColumn}
               activeOpacity={0.7}
-              onPress={() => router.push({ pathname: '/(customer)/tickets', params: { status: 'IN_PROGRESS' } })}
+              onPress={() =>
+                router.navigate({
+                  pathname: '/(customer)/tickets',
+                  params: { status: 'IN_PROGRESS' },
+                } as any)
+              }
               accessibilityRole="button"
               accessibilityLabel={`Active tickets: ${serviceMetrics.active}`}
             >
@@ -312,7 +322,12 @@ export default function CustomerHomeScreen() {
             <TouchableOpacity
               style={styles.metricColumn}
               activeOpacity={0.7}
-              onPress={() => router.push({ pathname: '/(customer)/tickets', params: { status: 'RESOLVED' } })}
+              onPress={() =>
+                router.navigate({
+                  pathname: '/(customer)/tickets',
+                  params: { status: 'RESOLVED' },
+                } as any)
+              }
               accessibilityRole="button"
               accessibilityLabel={`Done tickets: ${serviceMetrics.done}`}
             >
@@ -327,7 +342,12 @@ export default function CustomerHomeScreen() {
             <TouchableOpacity
               style={styles.metricColumn}
               activeOpacity={0.7}
-              onPress={() => router.push({ pathname: '/(customer)/tickets', params: { status: 'RAISED' } })}
+              onPress={() =>
+                router.navigate({
+                  pathname: '/(customer)/tickets',
+                  params: { status: 'RAISED' },
+                } as any)
+              }
               accessibilityRole="button"
               accessibilityLabel={`Pending tickets: ${serviceMetrics.pending}`}
             >
@@ -347,7 +367,12 @@ export default function CustomerHomeScreen() {
         <TouchableOpacity
           style={styles.raiseIssueActionCard}
           activeOpacity={0.85}
-          onPress={() => router.push('/(customer)/raise-issue')}
+          onPress={() =>
+            router.push({
+              pathname: '/(customer)/raise-issue',
+              params: { from: 'home' },
+            } as any)
+          }
           accessibilityRole="button"
           accessibilityLabel="Raise an Issue: Report a service or maintenance issue"
         >
@@ -373,7 +398,12 @@ export default function CustomerHomeScreen() {
             <TouchableOpacity
               style={styles.activeStatusCard}
               activeOpacity={0.78}
-              onPress={() => router.push(`/(customer)/tickets/${primaryActiveTicket.id}`)}
+              onPress={() =>
+                router.push({
+                  pathname: '/(customer)/tickets/[id]',
+                  params: { id: primaryActiveTicket.id, from: 'home' },
+                } as any)
+              }
               accessibilityRole="button"
               accessibilityLabel={`Active ticket #${primaryActiveTicket.ticketNumber}: ${getTicketCategoryLabel(primaryActiveTicket.category) || primaryActiveTicket.categoryLabel}`}
             >
@@ -432,7 +462,7 @@ export default function CustomerHomeScreen() {
             </View>
 
             <TouchableOpacity
-              onPress={() => router.push('/(customer)/tickets')}
+              onPress={() => router.navigate('/(customer)/tickets' as any)}
               style={styles.viewAllActionBtn}
               activeOpacity={0.7}
               accessibilityRole="button"
@@ -466,7 +496,12 @@ export default function CustomerHomeScreen() {
                     key={item.id}
                     style={styles.recentTicketCard}
                     activeOpacity={0.75}
-                    onPress={() => router.push(`/(customer)/tickets/${item.id}`)}
+                    onPress={() =>
+                      router.push({
+                        pathname: '/(customer)/tickets/[id]',
+                        params: { id: item.id, from: 'home' },
+                      } as any)
+                    }
                     accessibilityRole="button"
                     accessibilityLabel={`Ticket #${item.ticketNumber}: ${categoryTitle}`}
                   >

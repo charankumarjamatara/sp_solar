@@ -20,6 +20,7 @@ export default function SalespersonTabsLayout() {
 
         <View style={styles.tabContainer}>
           <Tabs
+            backBehavior="history"
             screenOptions={{
               headerShown: false,
               tabBarActiveTintColor: colors.navy[800],
@@ -91,10 +92,7 @@ export default function SalespersonTabsLayout() {
               listeners={{
                 tabPress: (e) => {
                   e.preventDefault();
-                  if (router.canDismiss()) {
-                    router.dismissAll();
-                  }
-                  router.replace('/(salesperson)/leads' as any);
+                  router.navigate('/(salesperson)/leads' as any);
                 },
               }}
             />

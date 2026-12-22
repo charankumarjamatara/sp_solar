@@ -79,7 +79,11 @@ export default function TechnicianDashboardScreen() {
         statusText: statusTheme.text,
         statusBorder: statusTheme.border,
         timestampMs: new Date(act.timestamp).getTime() || 0,
-        onPress: () => router.push(`/(technician)/jobs/${act.ticketId}` as any),
+        onPress: () =>
+          router.push({
+            pathname: '/(technician)/jobs/[id]',
+            params: { id: act.ticketId, from: 'home' },
+          } as any),
       };
     });
 
@@ -96,7 +100,11 @@ export default function TechnicianDashboardScreen() {
         statusText: '#027A48',
         statusBorder: '#A6F4C5',
         timestampMs: new Date(ts).getTime() || 0,
-        onPress: () => router.push(`/(technician)/reports/${report.id}` as any),
+        onPress: () =>
+          router.push({
+            pathname: '/(technician)/reports/[id]',
+            params: { id: report.id, from: 'home' },
+          } as any),
       };
     });
 

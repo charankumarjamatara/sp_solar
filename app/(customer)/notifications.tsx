@@ -52,10 +52,14 @@ export default function NotificationsScreen() {
   );
 
   const handleNotificationPress = (item: Notification) => {
-    if (isNavigating || !item.ticketId) return;
+    const ticketRef = item.ticketId?.trim() || item.ticketNumber?.trim();
+    if (isNavigating || !ticketRef) return;
     setIsNavigating(true);
     try {
-      router.push(`/(customer)/tickets/${item.ticketId}` as any);
+      router.push({
+        pathname: '/(customer)/tickets/[id]',
+        params: { id: ticketRef, from: 'notifications' },
+      } as any);
     } finally {
       setTimeout(() => setIsNavigating(false), 300);
     }

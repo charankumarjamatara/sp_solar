@@ -677,7 +677,14 @@ export default function NewTechnicianDailyReportScreen() {
                 onPress={() => {
                   const targetId = submittedReportId;
                   setSubmittedReportId(null);
-                  router.replace(`/(technician)/reports/${targetId}` as any);
+                  if (targetId) {
+                    router.replace({
+                      pathname: '/(technician)/reports/[id]',
+                      params: { id: targetId },
+                    } as any);
+                  } else {
+                    router.replace('/(technician)/reports' as any);
+                  }
                 }}
                 style={{ flex: 1 }}
               />

@@ -1,19 +1,18 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   Image,
+  Keyboard,
 } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
-import { getDefaultRouteForRole } from '../../components/common/RoleGuard';
 import { AppInput } from '../../components/ui/AppInput';
 import { AppButton } from '../../components/ui/AppButton';
 import { AppCard } from '../../components/ui/AppCard';
-import { LoadingView } from '../../components/ui/LoadingState';
 import { useAuth } from '../../hooks/useAuth';
 import { AUTH_ROLE_MAP, isValidUserRole } from '../../constants/authRoles';
 import { colors } from '../../constants/colors';
@@ -36,19 +35,25 @@ export default function LoginScreen() {
   const [generalError, setGeneralError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const submitLockRef = useRef(false);
+  const isMountedRef = useRef(true);
+
   useEffect(() => {
-    if (!hasValidRole) {
-      router.replace('/(auth)/select-role' as any);
-    }
-  }, [hasValidRole, router]);
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   if (!selectedRole || !roleConfig) {
-    return <LoadingView message="Opening role selection..." color="navy" />;
+    return <Redirect href={'/(auth)/select-role' as any} />;
   }
 
   const isBusy = isSubmitting || isAuthLoading;
 
   const handleBackToRoleSelection = () => {
+    if (isBusy) return;
+    Keyboard.dismiss();
     if (router.canGoBack()) {
       router.back();
     } else {
@@ -57,6 +62,11 @@ export default function LoginScreen() {
   };
 
   const handleSignIn = async () => {
+    // Synchronous guard prevents duplicate login submissions on rapid taps
+    if (submitLockRef.current || isBusy) {
+      return;
+    }
+
     setUsernameError(null);
     setPasswordError(null);
     setGeneralError(null);
@@ -78,22 +88,31 @@ export default function LoginScreen() {
       return;
     }
 
+    Keyboard.dismiss();
+    submitLockRef.current = true;
+    setIsSubmitting(true);
+
     try {
-      setIsSubmitting(true);
-      const session = await login({
+      await login({
         username: trimmedUsername,
         password,
         expectedRole: selectedRole,
       });
-      router.replace(getDefaultRouteForRole(session.role) as any);
+      // AuthLayout handles the single declarative redirect into the matching portal
+      // once AuthContext commits the verified session.
     } catch (err: unknown) {
-      setGeneralError(
-        err instanceof Error
-          ? err.message
-          : 'Invalid username or password. Please verify your credentials and try again.'
-      );
+      if (isMountedRef.current) {
+        setGeneralError(
+          err instanceof Error
+            ? err.message
+            : 'Invalid username or password. Please verify your credentials and try again.'
+        );
+      }
     } finally {
-      setIsSubmitting(false);
+      submitLockRef.current = false;
+      if (isMountedRef.current) {
+        setIsSubmitting(false);
+      }
     }
   };
 

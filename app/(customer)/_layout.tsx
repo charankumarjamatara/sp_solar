@@ -1,6 +1,6 @@
 import React from 'react';
 import { Platform, View, StyleSheet } from 'react-native';
-import { Tabs } from 'expo-router';
+import { Tabs, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../../constants/colors';
@@ -9,6 +9,7 @@ import { RoleGuard } from '../../components/common/RoleGuard';
 
 export default function CustomerTabsLayout() {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
 
   // Ensure safe area padding on Android/iOS native navigation bars while maintaining balanced web spacing
   const bottomInset = insets.bottom;
@@ -24,6 +25,7 @@ export default function CustomerTabsLayout() {
       {/* 2. Customer Routes & Stationary Bottom Navigation */}
       <View style={styles.tabContainer}>
         <Tabs
+          backBehavior="history"
           screenOptions={{
             headerShown: false,
             tabBarActiveTintColor: colors.navy[800],
@@ -82,6 +84,7 @@ export default function CustomerTabsLayout() {
             options={{
               title: 'Tickets',
               tabBarLabel: 'Tickets',
+              popToTopOnBlur: true,
               tabBarIcon: ({ color, focused }) => (
                 <Ionicons
                   name={focused ? 'receipt' : 'receipt-outline'}
@@ -89,6 +92,12 @@ export default function CustomerTabsLayout() {
                   color={focused ? colors.navy[800] : color}
                 />
               ),
+            }}
+            listeners={{
+              tabPress: (e) => {
+                e.preventDefault();
+                router.navigate('/(customer)/tickets' as any);
+              },
             }}
           />
           <Tabs.Screen

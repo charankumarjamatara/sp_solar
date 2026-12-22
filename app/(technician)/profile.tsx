@@ -6,7 +6,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/common/ScreenWrapper';
 import { FieldButton } from '../../components/field';
@@ -31,7 +31,6 @@ interface ProfileDetailRow {
 }
 
 export default function TechnicianProfileScreen() {
-  const router = useRouter();
   const { technicianUser, logout, isLoading: isAuthLoading } = useAuth();
   const { summary, isLoading, isRefreshing, refresh } =
     useTechnicianDashboard();
@@ -50,10 +49,11 @@ export default function TechnicianProfileScreen() {
     if (logoutLockRef.current || isLoggingOut) return;
     logoutLockRef.current = true;
     setIsLoggingOut(true);
+    // Dismiss the native Modal before RoleGuard swaps out the portal navigator
+    setShowLogoutConfirm(false);
     try {
       await logout();
-      setShowLogoutConfirm(false);
-      router.replace('/(auth)/select-role' as any);
+      // RoleGuard handles the single declarative redirect to /(auth)/select-role
     } catch {
       logoutLockRef.current = false;
       setIsLoggingOut(false);
